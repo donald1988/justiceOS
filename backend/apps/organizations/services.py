@@ -1,0 +1,186 @@
+import hashlib
+import secrets
+from dataclasses import dataclass
+from datetime import timedelta
+
+from django.core.exceptions import ValidationError
+from django.db import transaction
+from django.utils import timezone
+from django.utils.text import slugify
+
+from apps.audit.services import record_audit_event
+from apps.common.services import record_outbox_event
+
+from .models import (
+    Organization,
+    OrganizationInvitation,
+    OrganizationMembership,
+    Permission,
+    Role,
+    RolePermission,
+    UserPermission,
+)
+
+FIRM_OWNER_PERMISSIONS = {
+    "organization.manage": "Manage organization settings.",
+    "organization.security_manage": "Manage organization security settings.",
+    "user.invite": "Invite organization staff.",
+    "user.role_assign": "Assign organization roles.",
+    "audit.view": "View organization audit events.",
+    "client.view": "View organization clients.",
+    "client.create": "Create organization clients.",
+    "client.portal_invite": "Invite clients to the client portal.",
+    "professional.manage": "Manage other members' professional profiles.",
+    "matter.create": "Create matters.",
+    "matter.permission_manage": "Manage matter assignments and matter-level permissions.",
+    "matter.ethical_wall_manage": "Create and manage ethical walls.",
+    "matter.emergency_approve": "Approve or deny emergency matter access requests.",
+    "document.upload": "Upload documents to matters.",
+    "document.share": "Share documents with clients.",
+    "ai.query": "Ask AI questions about matter content.",
+    "ai.approve": "Approve or reject AI-generated output before it is authoritative.",
+    "court_prep.manage": "Manage court events, preparation checklists, and deadlines.",
+}
+
+
+@dataclass(frozen=True)
+class OrganizationCreationResult:
+    organization: Organization
+    membership: OrganizationMembership
+
+
+def _unique_slug(name: str) -> str:
+    base_slug = slugify(name)[:70] or "organization"
+    slug = base_slug
+    suffix = 2
+    while Organization.objects.filter(slug=slug).exists():
+        slug = f"{base_slug[: 70 - len(str(suffix)) - 1]}-{suffix}"
+        suffix += 1
+    return slug
+
+
+@transaction.atomic
+def create_organization(
+    *,
+    owner,
+    name: str,
+    timezone: str,
+    home_region: str = "US",
+    organization_type: str = Organization.OrganizationType.LAW_FIRM,
+) -> OrganizationCreationResult:
+    organization = Organization.objects.create(
+        name=name,
+        slug=_unique_slug(name),
+        organization_type=organization_type,
+        timezone=timezone,
+        home_region=home_region,
+    )
+    owner_role = Role.objects.create(
+        organization=organization,
+        key="firm_owner",
+        name="Firm Owner",
+        description="Full organization administration authority.",
+        is_system=True,
+    )
+    for code, description in FIRM_OWNER_PERMISSIONS.items():
+        permission, _ = Permission.objects.get_or_create(
+            code=code, defaults={"description": description}
+        )
+        RolePermission.objects.get_or_create(role=owner_role, permission=permission)
+    membership = OrganizationMembership.objects.create(
+        organization=organization,
+        user=owner,
+        role=owner_role,
+    )
+    record_audit_event(
+        action="organization.created",
+        resource_type="organization",
+        resource_id=organization.id,
+        organization_id=organization.id,
+        actor_id=owner.id,
+    )
+    record_outbox_event(
+        event_type="organization.created",
+        resource_type="organization",
+        resource_id=organization.id,
+        organization_id=organization.id,
+        actor_id=owner.id,
+        payload={"organization_id": str(organization.id)},
+    )
+    return OrganizationCreationResult(organization=organization, membership=membership)
+
+
+@transaction.atomic
+def invite_member(*, organization: Organization, invited_by, email: str, role: Role) -> str:
+    if role.organization_id != organization.id:
+        raise ValidationError("Role does not belong to this organization.")
+    raw_token = secrets.token_urlsafe(32)
+    invitation = OrganizationInvitation.objects.create(
+        organization=organization,
+        email=email.lower(),
+        role=role,
+        invited_by=invited_by,
+        token_hash=hashlib.sha256(raw_token.encode()).hexdigest(),
+        expires_at=timezone.now() + timedelta(days=7),
+    )
+    record_audit_event(
+        action="organization.invitation_created",
+        resource_type="invitation",
+        resource_id=invitation.id,
+        organization_id=organization.id,
+        actor_id=invited_by.id,
+    )
+    record_outbox_event(
+        event_type="organization.invitation_created",
+        resource_type="invitation",
+        resource_id=invitation.id,
+        organization_id=organization.id,
+        actor_id=invited_by.id,
+        payload={"email": invitation.email},
+    )
+    return raw_token
+
+
+@transaction.atomic
+def accept_invitation(*, user, token: str) -> OrganizationMembership:
+    invitation = (
+        OrganizationInvitation.objects.select_for_update()
+        .select_related("role")
+        .filter(
+            token_hash=hashlib.sha256(token.encode()).hexdigest(),
+            accepted_at__isnull=True,
+            expires_at__gt=timezone.now(),
+        )
+        .first()
+    )
+    if invitation is None or invitation.email.lower() != user.email.lower():
+        raise ValidationError("Invitation is invalid, expired, or not addressed to this user.")
+    membership, _ = OrganizationMembership.objects.update_or_create(
+        organization=invitation.organization,
+        user=user,
+        defaults={"role": invitation.role, "is_active": True, "deactivated_at": None},
+    )
+    invitation.accepted_at = timezone.now()
+    invitation.save(update_fields=["accepted_at"])
+    record_audit_event(
+        action="organization.invitation_accepted",
+        resource_type="invitation",
+        resource_id=invitation.id,
+        organization_id=invitation.organization_id,
+        actor_id=user.id,
+    )
+    return membership
+
+
+@transaction.atomic
+def set_direct_permission(
+    *, membership: OrganizationMembership, permission: Permission, effect: str, expires_at=None
+) -> UserPermission:
+    if permission not in Permission.objects.filter(id=permission.id):
+        raise ValidationError("Unknown permission.")
+    direct_permission, _ = UserPermission.objects.update_or_create(
+        membership=membership,
+        permission=permission,
+        defaults={"effect": effect, "expires_at": expires_at},
+    )
+    return direct_permission

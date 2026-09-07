@@ -1,0 +1,83 @@
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["apps*", "config*"]
+
+[project]
+name = "justiceos-backend"
+version = "0.1.0"
+description = "JusticeOS Django API"
+requires-python = ">=3.12"
+dependencies = [
+    "cryptography>=46,<51",
+    "Django>=5.2,<5.3",
+    "django-filter>=25.1,<26",
+    "djangorestframework>=3.16,<4",
+    "drf-spectacular>=0.28,<1",
+    "django-redis>=5.4,<6",
+    "celery>=5.5,<6",
+    "redis>=5.2,<6",
+    "mysqlclient>=2.2,<3",
+    "pyotp>=2.9,<3",
+    "python-dotenv>=1.0,<2",
+    "argon2-cffi>=23,<24",
+    "django-cors-headers>=4.9,<5",
+    "gunicorn>=23,<24",
+    "uvicorn[standard]>=0.34,<1",
+]
+
+[project.optional-dependencies]
+dev = [
+    "django-stubs>=5.2,<6",
+    "factory-boy>=3.3,<4",
+    "mypy>=1.15,<2",
+    "pip-audit>=2.9,<3",
+    "pytest>=9.0.3,<10",
+    "pytest-django>=4.10,<5",
+    "ruff>=0.11,<1",
+]
+
+[tool.pytest.ini_options]
+DJANGO_SETTINGS_MODULE = "config.settings.test"
+python_files = ["test_*.py", "*_tests.py"]
+addopts = "--strict-markers --reuse-db"
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+extend-exclude = ["migrations"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "S"]
+
+[tool.ruff.lint.per-file-ignores]
+"config/settings/*.py" = ["F403"]
+"config/settings/test.py" = ["S105"]
+"**/tests/*.py" = ["S101", "S106"]
+"**/tests/**/*.py" = ["S101"]
+"apps/common/management/commands/seed_demo_data.py" = ["S105", "S106"]
+
+[tool.mypy]
+python_version = "3.12"
+plugins = ["mypy_django_plugin.main"]
+exclude = "(^|/)migrations/"
+explicit_package_bases = true
+check_untyped_defs = true
+disallow_any_generics = false
+disallow_untyped_defs = false
+warn_return_any = false
+warn_unused_ignores = true
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = "*.migrations.*"
+ignore_errors = true
+
+[[tool.mypy.overrides]]
+module = ["*.admin", "*.serializers", "*.views", "*.tests.*", "config.middleware"]
+ignore_errors = true
+
+[tool.django-stubs]
+django_settings_module = "config.settings.test"

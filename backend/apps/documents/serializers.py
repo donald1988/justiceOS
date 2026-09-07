@@ -1,0 +1,57 @@
+from rest_framework import serializers
+
+from .models import Document, DocumentVersion
+
+
+class DocumentVersionSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = DocumentVersion
+        fields = (
+            "id",
+            "version_number",
+            "original_filename",
+            "content_type",
+            "size_bytes",
+            "checksum_sha256",
+            "processing_status",
+            "created_at",
+        )
+
+
+class DocumentSerializer(serializers.ModelSerializer):
+    latest_version = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Document
+        fields = (
+            "id",
+            "matter",
+            "title",
+            "category",
+            "classification",
+            "status",
+            "latest_version",
+            "created_at",
+            "updated_at",
+        )
+        read_only_fields = ("id", "status", "created_at", "updated_at")
+
+    def get_latest_version(self, document: Document):
+        version = document.versions.first()
+        return DocumentVersionSerializer(version).data if version else None
+
+
+class DocumentUploadSerializer(serializers.Serializer):
+    matter_id = serializers.UUIDField()
+    title = serializers.CharField(max_length=255)
+    category = serializers.ChoiceField(
+        choices=Document.Category.choices, default=Document.Category.OTHER
+    )
+    classification = serializers.ChoiceField(
+        choices=Document.Classification.choices, default=Document.Classification.CONFIDENTIAL
+    )
+    file = serializers.FileField()
+
+
+class DocumentShareSerializer(serializers.Serializer):
+    client_id = serializers.UUIDField()

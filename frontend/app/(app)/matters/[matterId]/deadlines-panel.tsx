@@ -1,0 +1,161 @@
+"use client";
+
+import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { AlarmClock } from "lucide-react";
+
+import { apiRequest, ApiError } from "@/lib/api-client";
+import type { Deadline } from "@/lib/types";
+
+const SOURCES: Deadline["source"][] = [
+  "MANUAL",
+  "COURT_ORDER",
+  "DOCUMENT_EXTRACTED",
+  "LEGAL_RULE_CALCULATED",
+  "AI_SUGGESTED",
+];
+
+function formatDate(value: string): string {
+  return new Date(value).toLocaleDateString(undefined, { dateStyle: "medium" });
+}
+
+export default function DeadlinesPanel({ matterId }: { matterId: string }) {
+  const queryClient = useQueryClient();
+  const [title, setTitle] = useState("");
+  const [dueAt, setDueAt] = useState("");
+  const [source, setSource] = useState<Deadline["source"]>("MANUAL");
+  const [error, setError] = useState<string | null>(null);
+  const [approvingId, setApprovingId] = useState<string | null>(null);
+
+  const deadlinesQuery = useQuery({
+    queryKey: ["deadlines", matterId],
+    queryFn: () => apiRequest<Deadline[]>(`/api/v1/court-prep/matters/${matterId}/deadlines/`),
+  });
+
+  async function refresh() {
+    await queryClient.invalidateQueries({ queryKey: ["deadlines", matterId] });
+  }
+
+  async function handleCreate(event: React.FormEvent) {
+    event.preventDefault();
+    if (!title.trim() || !dueAt) {
+      setError("A title and due date are required.");
+      return;
+    }
+    setError(null);
+    try {
+      await apiRequest(`/api/v1/court-prep/matters/${matterId}/deadlines/`, {
+        method: "POST",
+        body: { title, due_at: new Date(dueAt).toISOString(), source },
+      });
+      setTitle("");
+      setDueAt("");
+      await refresh();
+    } catch (submitError) {
+      setError(submitError instanceof ApiError ? String(submitError.detail) : "Could not create deadline.");
+    }
+  }
+
+  async function handleApprove(deadlineId: string) {
+    setError(null);
+    setApprovingId(deadlineId);
+    try {
+      await apiRequest(`/api/v1/court-prep/deadlines/${deadlineId}/approve/`, { method: "POST", body: {} });
+      await refresh();
+    } catch (submitError) {
+      setError(submitError instanceof ApiError ? String(submitError.detail) : "Could not confirm deadline.");
+    } finally {
+      setApprovingId(null);
+    }
+  }
+
+  const deadlines = deadlinesQuery.data ?? [];
+
+  return (
+    <section className="panel calendar-panel">
+      <div className="panel-heading">
+        <div>
+          <p className="eyebrow">Deadlines</p>
+          <h2>Tracked dates</h2>
+        </div>
+      </div>
+
+      <div className="deadline-list">
+        {deadlines.length === 0 && <p className="empty-state">No deadlines tracked yet.</p>}
+        {deadlines.map((deadline) => (
+          <article className="deadline" key={deadline.id}>
+            <div className="deadline-date">
+              <b>{new Date(deadline.due_at).getDate()}</b>
+              <small>{new Date(deadline.due_at).toLocaleDateString(undefined, { month: "short" })}</small>
+            </div>
+            <span>
+              <strong>{deadline.title}</strong>
+              <small>
+                {formatDate(deadline.due_at)} <b>&middot;</b> {deadline.source}
+              </small>
+              <span className={`status-pill ${deadline.is_confirmed ? "confirmed" : "unconfirmed"}`}>
+                {deadline.is_confirmed ? "Confirmed" : "Needs confirmation"}
+              </span>
+              {!deadline.is_confirmed && deadline.source === "AI_SUGGESTED" && (
+                <button
+                  className="small-button primary"
+                  disabled={approvingId === deadline.id}
+                  onClick={() => handleApprove(deadline.id)}
+                  type="button"
+                >
+                  Confirm deadline
+                </button>
+              )}
+            </span>
+          </article>
+        ))}
+      </div>
+
+      <form className="simple-form" onSubmit={handleCreate}>
+        <label className="field-label" htmlFor="deadline-title">
+          New deadline
+        </label>
+        <input
+          className="text-input"
+          id="deadline-title"
+          onChange={(event) => setTitle(event.target.value)}
+          placeholder="e.g. Respond to discovery requests"
+          value={title}
+        />
+
+        <label className="field-label" htmlFor="deadline-due-at">
+          Due date
+        </label>
+        <input
+          className="text-input"
+          id="deadline-due-at"
+          onChange={(event) => setDueAt(event.target.value)}
+          type="datetime-local"
+          value={dueAt}
+        />
+
+        <label className="field-label" htmlFor="deadline-source">
+          Source
+        </label>
+        <select
+          className="text-input"
+          id="deadline-source"
+          onChange={(event) => setSource(event.target.value as Deadline["source"])}
+          value={source}
+        >
+          {SOURCES.map((sourceOption) => (
+            <option key={sourceOption} value={sourceOption}>
+              {sourceOption}
+            </option>
+          ))}
+        </select>
+
+        {error && <p className="field-error">{error}</p>}
+
+        <button className="new-button auth-submit" type="submit">
+          <AlarmClock size={16} aria-hidden="true" /> Add deadline
+        </button>
+      </form>
+    </section>
+  );
+}

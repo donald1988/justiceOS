@@ -1,0 +1,28 @@
+# Python
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+backend/staticfiles/
+backend/db.sqlite3
+backups/
+
+# Node.js
+frontend/node_modules/
+frontend/.next/
+frontend/out/
+
+# Environment and editor state
+.env
+.env.*
+!.env.example
+.vscode/
+
+# Coverage and logs
+.coverage
+coverage.xml
+htmlcov/
+*.log

@@ -1,0 +1,23 @@
+from django.urls import path
+
+from .views import (
+    ClientDetailView,
+    ClientListCreateView,
+    ClientPortalInvitationAcceptView,
+    ClientPortalInviteView,
+)
+
+urlpatterns = [
+    path("", ClientListCreateView.as_view(), name="client-list-create"),
+    path("<uuid:client_id>/", ClientDetailView.as_view(), name="client-detail"),
+    path(
+        "<uuid:client_id>/portal-invitations/",
+        ClientPortalInviteView.as_view(),
+        name="client-portal-invite",
+    ),
+    path(
+        "portal-invitations/accept/",
+        ClientPortalInvitationAcceptView.as_view(),
+        name="client-portal-invitation-accept",
+    ),
+]
