@@ -1,4 +1,6 @@
 import hashlib
+import re
+from urllib.parse import quote
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
@@ -14,6 +16,15 @@ from apps.organizations.models import Organization
 from .models import Document, DocumentShare, DocumentVersion
 from .scanning import ScanResult, get_malware_scanner
 from .storage import get_storage_provider
+
+_UNSAFE_HEADER_CHARS = re.compile(r'[\r\n"]')
+
+
+def content_disposition_header(filename: str) -> str:
+    """Strips CR/LF/quote characters to prevent HTTP header injection via an untrusted filename."""
+    safe_name = _UNSAFE_HEADER_CHARS.sub("", filename) or "document"
+    encoded_name = quote(safe_name)
+    return f'attachment; filename="{safe_name}"; filename*=UTF-8\'\'{encoded_name}'
 
 
 def _create_version(
@@ -55,6 +66,11 @@ def _create_version(
         sensitivity="HIGH" if scan_result != ScanResult.CLEAN else "INTERNAL",
         metadata={"scan_result": scan_result},
     )
+    if version.processing_status == DocumentVersion.ProcessingStatus.AVAILABLE:
+        # Function-local import: apps.ai depends on apps.documents, never the other way around.
+        from apps.ai.tasks import process_document_version
+
+        transaction.on_commit(lambda: process_document_version.delay(version.id))
     return version
 
 

@@ -22,6 +22,7 @@ from .serializers import (
 from .services import (
     add_preparation_item,
     approve_deadline,
+    archive_past_due_court_events,
     create_court_event,
     create_deadline,
     set_preparation_item_complete,
@@ -69,6 +70,7 @@ class MatterCourtEventListCreateView(APIView):
         matter = _accessible_matter(membership, matter_id)
         if matter is None:
             return Response({"detail": "Matter not found."}, status=status.HTTP_404_NOT_FOUND)
+        archive_past_due_court_events(organization_id=membership.organization_id)
         events = CourtEvent.objects.filter(
             organization_id=membership.organization_id, matter=matter
         ).select_related("preparation")
@@ -107,6 +109,7 @@ class CourtEventDetailView(APIView):
             return Response(
                 {"detail": "No active organization."}, status=status.HTTP_400_BAD_REQUEST
             )
+        archive_past_due_court_events(organization_id=membership.organization_id)
         event = _accessible_event(membership, event_id)
         if event is None:
             return Response({"detail": "Court event not found."}, status=status.HTTP_404_NOT_FOUND)

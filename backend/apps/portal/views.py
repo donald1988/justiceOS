@@ -1,10 +1,13 @@
+from django.http import FileResponse
 from rest_framework import permissions, status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.clients.models import Client
-from apps.documents.models import Document
+from apps.documents.models import Document, DocumentVersion
 from apps.documents.policies import client_can_access_document
+from apps.documents.services import content_disposition_header
+from apps.documents.storage import get_storage_provider
 
 from .policies import has_portal_access
 from .selectors import portal_clients_for_user, portal_visible_matters
@@ -88,3 +91,30 @@ class PortalDocumentDetailView(APIView):
         if document is None or not client_can_access_document(client=client, document=document):
             return Response({"detail": "Document not found."}, status=status.HTTP_404_NOT_FOUND)
         return Response(PortalDocumentSerializer(document).data)
+
+
+class PortalDocumentDownloadView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request, client_id, document_id):
+        client = _accessible_client(request, client_id)
+        if client is None:
+            return Response({"detail": "Client not found."}, status=status.HTTP_404_NOT_FOUND)
+        document = (
+            Document.objects.filter(organization_id=client.organization_id, id=document_id)
+            .select_related("matter")
+            .first()
+        )
+        if document is None or not client_can_access_document(client=client, document=document):
+            return Response({"detail": "Document not found."}, status=status.HTTP_404_NOT_FOUND)
+        version = document.versions.filter(
+            processing_status=DocumentVersion.ProcessingStatus.AVAILABLE
+        ).first()
+        if version is None:
+            return Response(
+                {"detail": "No available version to download."}, status=status.HTTP_404_NOT_FOUND
+            )
+        file_handle = get_storage_provider().open(key=version.storage_key)
+        response = FileResponse(file_handle, content_type=version.content_type)
+        response["Content-Disposition"] = content_disposition_header(version.original_filename)
+        return response

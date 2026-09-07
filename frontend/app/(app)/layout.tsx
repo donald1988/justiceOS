@@ -3,16 +3,19 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   CalendarDays,
   CircleHelp,
   FileText,
   FolderKanban,
   LayoutDashboard,
+  LogOut,
   Settings,
   UsersRound,
 } from "lucide-react";
 
+import { apiRequest } from "@/lib/api-client";
 import { useActivateOrganization } from "@/lib/mutations";
 import { useMemberships, useSession } from "@/lib/session";
 
@@ -26,6 +29,7 @@ const navigation = [
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
+  const queryClient = useQueryClient();
   const sessionQuery = useSession();
   const isAuthenticated = sessionQuery.isSuccess;
   const membershipsQuery = useMemberships(isAuthenticated);
@@ -35,6 +39,12 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (sessionQuery.isError) router.replace("/login");
   }, [sessionQuery.isError, router]);
+
+  async function handleSignOut() {
+    await apiRequest("/api/v1/auth/logout/", { method: "POST" });
+    await queryClient.invalidateQueries({ queryKey: ["session"] });
+    router.push("/login");
+  }
 
   useEffect(() => {
     if (!membershipsQuery.isSuccess) return;
@@ -93,6 +103,9 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
               <strong>{user ? `${user.first_name} ${user.last_name}`.trim() || user.email : ""}</strong>
               <small>{user?.email}</small>
             </span>
+            <button className="icon-button" onClick={handleSignOut} title="Sign out" type="button">
+              <LogOut size={16} aria-hidden="true" />
+            </button>
           </div>
         </div>
       </aside>

@@ -47,6 +47,8 @@ def create_court_event(
 ) -> CourtEvent:
     if matter.organization_id != organization.id:
         raise ValidationError("Matter does not belong to this organization.")
+    if scheduled_at < timezone.now():
+        raise ValidationError("Scheduled date cannot be in the past.")
     event = CourtEvent.objects.create(
         organization=organization,
         matter=matter,
@@ -107,6 +109,8 @@ def create_deadline(
 ) -> Deadline:
     if matter.organization_id != organization.id:
         raise ValidationError("Matter does not belong to this organization.")
+    if due_at < timezone.now():
+        raise ValidationError("Due date cannot be in the past.")
     is_confirmed = source != Deadline.Source.AI_SUGGESTED
     deadline = Deadline.objects.create(
         organization=organization,
@@ -152,10 +156,24 @@ def approve_deadline(*, deadline: Deadline, approved_by, notes: str = "") -> Dea
 
 
 def due_reminders(*, as_of=None) -> list[DeadlineReminder]:
-    """Unsent, past-due reminders; a Celery Beat task would call this and dispatch them."""
+    """Unsent, past-due reminders; apps.court_prep.tasks.dispatch_due_reminders dispatches them."""
     as_of = as_of or timezone.now()
     return list(
-        DeadlineReminder.objects.filter(
-            scheduled_for__lte=as_of, sent_at__isnull=True
-        ).select_related("deadline")
+        DeadlineReminder.objects.filter(scheduled_for__lte=as_of, sent_at__isnull=True)
+        .select_related("deadline__matter__lead_lawyer__user")
     )
+
+
+def archive_past_due_court_events(*, as_of=None, organization_id=None) -> int:
+    """Marks SCHEDULED events whose time has passed as ARCHIVED; never touches resolved events
+    (COMPLETED/CANCELLED/POSTPONED stay whatever staff already set them to).
+
+    Called both from the Celery Beat task (system-wide) and synchronously, scoped to the
+    caller's organization, whenever a court event list/detail is read — so the UI is never
+    stuck showing a stale SCHEDULED event just because no Celery worker/beat is running.
+    """
+    as_of = as_of or timezone.now()
+    queryset = CourtEvent.objects.filter(status=CourtEvent.Status.SCHEDULED, scheduled_at__lt=as_of)
+    if organization_id is not None:
+        queryset = queryset.filter(organization_id=organization_id)
+    return queryset.update(status=CourtEvent.Status.ARCHIVED)

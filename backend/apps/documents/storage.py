@@ -11,6 +11,8 @@ class DocumentStorageProvider(Protocol):
 
     def delete(self, *, key: str) -> None: ...
 
+    def open(self, *, key: str): ...
+
 
 class LocalDocumentStorage:
     """Development/test storage adapter; production swaps in object storage."""
@@ -21,6 +23,9 @@ class LocalDocumentStorage:
     def delete(self, *, key: str) -> None:
         if default_storage.exists(key):
             default_storage.delete(key)
+
+    def open(self, *, key: str):
+        return default_storage.open(key, "rb")
 
 
 def get_storage_provider() -> DocumentStorageProvider:

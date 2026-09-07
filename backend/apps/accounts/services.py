@@ -15,7 +15,6 @@ from django.utils import timezone
 from apps.audit.services import record_audit_event
 from apps.common.services import record_outbox_event
 
-from .delivery import EmailDelivery, deliver_email
 from .models import (
     EmailVerificationToken,
     LoginAttempt,
@@ -26,6 +25,7 @@ from .models import (
     UserProfile,
     UserSession,
 )
+from .tasks import send_email_task
 
 
 def _hash_token(token: str) -> str:
@@ -95,8 +95,8 @@ def register_user(
         actor_id=user.id,
         payload={"user_id": str(user.id)},
     )
-    deliver_email(
-        EmailDelivery(
+    transaction.on_commit(
+        lambda: send_email_task.delay(
             recipient=user.email,
             subject="Verify your JusticeOS email",
             body=f"Use this verification token: {raw_token}",
@@ -144,12 +144,10 @@ def create_password_reset(*, email: str) -> str | None:
         resource_id=user.id,
         actor_id=user.id,
     )
-    deliver_email(
-        EmailDelivery(
-            recipient=user.email,
-            subject="Reset your JusticeOS password",
-            body=f"Use this password reset token: {raw_token}",
-        )
+    send_email_task.delay(
+        recipient=user.email,
+        subject="Reset your JusticeOS password",
+        body=f"Use this password reset token: {raw_token}",
     )
     return raw_token
 

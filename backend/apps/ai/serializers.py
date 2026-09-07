@@ -15,7 +15,16 @@ class AIOutputSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = AIOutput
-        fields = ("id", "matter", "content", "status", "citations", "created_at", "updated_at")
+        fields = (
+            "id",
+            "matter",
+            "query",
+            "content",
+            "status",
+            "citations",
+            "created_at",
+            "updated_at",
+        )
         read_only_fields = fields
 
 

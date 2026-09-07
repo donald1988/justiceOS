@@ -24,6 +24,7 @@ from .models import (
 FIRM_OWNER_PERMISSIONS = {
     "organization.manage": "Manage organization settings.",
     "organization.security_manage": "Manage organization security settings.",
+    "organization.billing_manage": "Manage the organization's subscription and billing plan.",
     "user.invite": "Invite organization staff.",
     "user.role_assign": "Assign organization roles.",
     "audit.view": "View organization audit events.",
@@ -92,6 +93,9 @@ def create_organization(
         user=owner,
         role=owner_role,
     )
+    from apps.billing.services import start_default_subscription
+
+    start_default_subscription(organization=organization)
     record_audit_event(
         action="organization.created",
         resource_type="organization",
@@ -114,6 +118,9 @@ def create_organization(
 def invite_member(*, organization: Organization, invited_by, email: str, role: Role) -> str:
     if role.organization_id != organization.id:
         raise ValidationError("Role does not belong to this organization.")
+    from apps.billing.services import enforce_seat_limit
+
+    enforce_seat_limit(organization=organization)
     raw_token = secrets.token_urlsafe(32)
     invitation = OrganizationInvitation.objects.create(
         organization=organization,

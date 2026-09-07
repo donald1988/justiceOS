@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlarmClock } from "lucide-react";
 
-import { apiRequest, ApiError } from "@/lib/api-client";
+import { apiRequest, ApiError, formatApiErrorDetail } from "@/lib/api-client";
 import type { Deadline } from "@/lib/types";
 
 const SOURCES: Deadline["source"][] = [
@@ -14,6 +14,12 @@ const SOURCES: Deadline["source"][] = [
   "LEGAL_RULE_CALCULATED",
   "AI_SUGGESTED",
 ];
+
+function minDateTimeLocal(): string {
+  const now = new Date();
+  now.setSeconds(0, 0);
+  return now.toISOString().slice(0, 16);
+}
 
 function formatDate(value: string): string {
   return new Date(value).toLocaleDateString(undefined, { dateStyle: "medium" });
@@ -52,7 +58,7 @@ export default function DeadlinesPanel({ matterId }: { matterId: string }) {
       setDueAt("");
       await refresh();
     } catch (submitError) {
-      setError(submitError instanceof ApiError ? String(submitError.detail) : "Could not create deadline.");
+      setError(submitError instanceof ApiError ? formatApiErrorDetail(submitError.detail) : "Could not create deadline.");
     }
   }
 
@@ -129,6 +135,7 @@ export default function DeadlinesPanel({ matterId }: { matterId: string }) {
         <input
           className="text-input"
           id="deadline-due-at"
+          min={minDateTimeLocal()}
           onChange={(event) => setDueAt(event.target.value)}
           type="datetime-local"
           value={dueAt}

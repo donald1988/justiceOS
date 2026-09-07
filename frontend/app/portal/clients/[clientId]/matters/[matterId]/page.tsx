@@ -2,7 +2,7 @@
 
 import { useParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
-import { FileText } from "lucide-react";
+import { Download, FileText } from "lucide-react";
 
 import { apiRequest } from "@/lib/api-client";
 import type { PortalDocument, PortalMatter } from "@/lib/types";
@@ -63,6 +63,15 @@ export default function PortalMatterDetailPage() {
                   )}
                 </span>
               </div>
+              {document.latest_version?.processing_status === "AVAILABLE" && (
+                <a
+                  className="small-button"
+                  href={`/api/v1/client-portal/clients/${params.clientId}/documents/${document.id}/download/`}
+                  title="Download"
+                >
+                  <Download size={14} aria-hidden="true" />
+                </a>
+              )}
             </article>
           ))}
         </div>

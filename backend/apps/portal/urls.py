@@ -3,6 +3,7 @@ from django.urls import path
 from .views import (
     PortalClientListView,
     PortalDocumentDetailView,
+    PortalDocumentDownloadView,
     PortalMatterDetailView,
     PortalMatterDocumentListView,
     PortalMatterListView,
@@ -29,5 +30,10 @@ urlpatterns = [
         "clients/<uuid:client_id>/documents/<uuid:document_id>/",
         PortalDocumentDetailView.as_view(),
         name="portal-document-detail",
+    ),
+    path(
+        "clients/<uuid:client_id>/documents/<uuid:document_id>/download/",
+        PortalDocumentDownloadView.as_view(),
+        name="portal-document-download",
     ),
 ]

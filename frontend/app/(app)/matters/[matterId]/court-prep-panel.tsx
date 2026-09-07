@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarClock, ChevronDown, ChevronUp, ListChecks } from "lucide-react";
 
-import { apiRequest, ApiError } from "@/lib/api-client";
+import { apiRequest, ApiError, formatApiErrorDetail } from "@/lib/api-client";
 import type { CourtEvent, CourtPreparationItem } from "@/lib/types";
 
 const EVENT_TYPES: CourtEvent["event_type"][] = [
@@ -16,6 +16,20 @@ const EVENT_TYPES: CourtEvent["event_type"][] = [
   "OTHER",
 ];
 const ITEM_TYPES: CourtPreparationItem["item_type"][] = ["TASK", "DOCUMENT", "EVIDENCE", "WITNESS"];
+
+const STATUS_PILL_CLASS: Record<CourtEvent["status"], string> = {
+  SCHEDULED: "",
+  COMPLETED: "approved",
+  CANCELLED: "rejected",
+  POSTPONED: "needs-review",
+  ARCHIVED: "generated",
+};
+
+function minDateTimeLocal(): string {
+  const now = new Date();
+  now.setSeconds(0, 0);
+  return now.toISOString().slice(0, 16);
+}
 
 function formatDateTime(value: string): string {
   return new Date(value).toLocaleString(undefined, {
@@ -140,7 +154,7 @@ export default function CourtPrepPanel({ matterId }: { matterId: string }) {
       setLocation("");
       await queryClient.invalidateQueries({ queryKey: ["court-events", matterId] });
     } catch (submitError) {
-      setError(submitError instanceof ApiError ? String(submitError.detail) : "Could not create court event.");
+      setError(submitError instanceof ApiError ? formatApiErrorDetail(submitError.detail) : "Could not create court event.");
     }
   }
 
@@ -171,6 +185,9 @@ export default function CourtPrepPanel({ matterId }: { matterId: string }) {
                     <CalendarClock size={14} aria-hidden="true" /> {event.event_type} &middot; {formatDateTime(event.scheduled_at)}
                   </strong>
                   <span>{event.location || "Location not set"}</span>
+                  {event.status !== "SCHEDULED" && (
+                    <span className={`status-pill ${STATUS_PILL_CLASS[event.status]}`}>{event.status}</span>
+                  )}
                   <span className="readiness-bar" aria-hidden="true">
                     <i style={{ width: `${event.readiness_percentage}%` }} />
                   </span>
@@ -207,6 +224,7 @@ export default function CourtPrepPanel({ matterId }: { matterId: string }) {
         <input
           className="text-input"
           id="event-scheduled-at"
+          min={minDateTimeLocal()}
           onChange={(event) => setScheduledAt(event.target.value)}
           type="datetime-local"
           value={scheduledAt}

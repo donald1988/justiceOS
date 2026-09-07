@@ -1,4 +1,5 @@
 import os
+from datetime import timedelta
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -41,6 +42,8 @@ INSTALLED_APPS = [
     "apps.ai.apps.AiConfig",
     "apps.court_prep.apps.CourtPrepConfig",
     "apps.portal.apps.PortalConfig",
+    "apps.billing.apps.BillingConfig",
+    "apps.attention.apps.AttentionConfig",
 ]
 
 MIDDLEWARE = [
@@ -156,5 +159,25 @@ CELERY_RESULT_BACKEND = os.getenv("CELERY_RESULT_BACKEND", CELERY_BROKER_URL)
 CELERY_TASK_TRACK_STARTED = True
 CELERY_TASK_TIME_LIMIT = 300
 CELERY_TASK_SOFT_TIME_LIMIT = 270
+CELERY_BEAT_SCHEDULE = {
+    "dispatch-pending-outbox-events": {
+        "task": "apps.common.tasks.dispatch_pending_outbox_events",
+        "schedule": timedelta(seconds=60),
+    },
+    "dispatch-due-deadline-reminders": {
+        "task": "apps.court_prep.tasks.dispatch_due_reminders",
+        "schedule": timedelta(minutes=5),
+    },
+    "archive-stale-court-events": {
+        "task": "apps.court_prep.tasks.archive_stale_court_events",
+        "schedule": timedelta(hours=1),
+    },
+}
+
+# "null" (default) = deterministic no-op AI/embedding/search adapters, unchanged test behavior.
+# "local" = a real, dependency-free local RAG pipeline (hashing embeddings + cosine similarity
+# search + extractive generation) — no external vendor credentials required. See
+# apps/ai/providers.py and docs/rag-production-plan.md.
+AI_PROVIDER_MODE = os.getenv("AI_PROVIDER_MODE", "null")
 
 LOGGING = build_logging(debug=DEBUG)

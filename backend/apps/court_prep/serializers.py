@@ -1,3 +1,4 @@
+from django.utils import timezone
 from rest_framework import serializers
 
 from .models import CourtEvent, CourtPreparationItem, Deadline
@@ -55,6 +56,11 @@ class CourtEventCreateSerializer(serializers.Serializer):
     location = serializers.CharField(max_length=255, required=False, allow_blank=True, default="")
     notes = serializers.CharField(required=False, allow_blank=True, default="")
 
+    def validate_scheduled_at(self, value):
+        if value < timezone.now():
+            raise serializers.ValidationError("Scheduled date cannot be in the past.")
+        return value
+
 
 class DeadlineSerializer(serializers.ModelSerializer):
     class Meta:
@@ -80,6 +86,11 @@ class DeadlineCreateSerializer(serializers.Serializer):
         choices=Deadline.Source.choices, default=Deadline.Source.MANUAL
     )
     court_event_id = serializers.UUIDField(required=False, allow_null=True)
+
+    def validate_due_at(self, value):
+        if value < timezone.now():
+            raise serializers.ValidationError("Due date cannot be in the past.")
+        return value
 
 
 class DeadlineApprovalSerializer(serializers.Serializer):

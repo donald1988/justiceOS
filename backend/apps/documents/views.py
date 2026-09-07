@@ -1,3 +1,4 @@
+from django.http import FileResponse
 from rest_framework import permissions, status
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.response import Response
@@ -12,7 +13,8 @@ from apps.organizations.policies import has_permission
 from .models import Document, DocumentVersion
 from .policies import has_document_access
 from .serializers import DocumentSerializer, DocumentShareSerializer, DocumentUploadSerializer
-from .services import share_document_with_client, upload_document
+from .services import content_disposition_header, share_document_with_client, upload_document
+from .storage import get_storage_provider
 
 
 def _active_membership(request):
@@ -109,6 +111,35 @@ class DocumentDetailView(APIView):
         if document is None or not has_document_access(membership=membership, document=document):
             return Response({"detail": "Document not found."}, status=status.HTTP_404_NOT_FOUND)
         return Response(DocumentSerializer(document).data)
+
+
+class DocumentDownloadView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request, document_id):
+        membership = _active_membership(request)
+        if membership is None:
+            return Response(
+                {"detail": "No active organization."}, status=status.HTTP_400_BAD_REQUEST
+            )
+        document = (
+            Document.objects.for_organization(membership.organization_id)
+            .filter(id=document_id)
+            .first()
+        )
+        if document is None or not has_document_access(membership=membership, document=document):
+            return Response({"detail": "Document not found."}, status=status.HTTP_404_NOT_FOUND)
+        version = document.versions.filter(
+            processing_status=DocumentVersion.ProcessingStatus.AVAILABLE
+        ).first()
+        if version is None:
+            return Response(
+                {"detail": "No available version to download."}, status=status.HTTP_404_NOT_FOUND
+            )
+        file_handle = get_storage_provider().open(key=version.storage_key)
+        response = FileResponse(file_handle, content_type=version.content_type)
+        response["Content-Disposition"] = content_disposition_header(version.original_filename)
+        return response
 
 
 class DocumentShareView(APIView):

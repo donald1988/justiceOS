@@ -91,6 +91,7 @@ def test_owner_can_ask_matter_question_and_gets_a_cited_needs_review_output() ->
 
     assert response.status_code == 201
     assert response.data["status"] == AIOutput.Status.NEEDS_REVIEW
+    assert response.data["query"] == "What did the parties agree to?"
     cited_ids = {str(citation["search_chunk"]) for citation in response.data["citations"]}
     assert cited_ids == {str(chunk.id)}
 

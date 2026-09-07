@@ -90,9 +90,19 @@ class SearchChunk(models.Model):
     page_number = models.PositiveIntegerField(null=True, blank=True)
     section = models.CharField(max_length=255, blank=True)
     paragraph = models.PositiveIntegerField(null=True, blank=True)
+    chunk_index = models.PositiveIntegerField(default=0)
+    start_offset = models.PositiveIntegerField(
+        null=True, blank=True, help_text="Character offset into document_version.extracted_text."
+    )
+    end_offset = models.PositiveIntegerField(null=True, blank=True)
     chunk_text_reference = models.CharField(max_length=512)
     classification = models.CharField(max_length=32)
     search_provider_reference = models.CharField(max_length=255, blank=True)
+    embedding = models.JSONField(
+        null=True,
+        blank=True,
+        help_text="Local, no-vendor similarity vector; never a copy of privileged text.",
+    )
     embedding_status = models.CharField(
         max_length=16, choices=EmbeddingStatus.choices, default=EmbeddingStatus.PENDING
     )
@@ -126,6 +136,7 @@ class AIOutput(models.Model):
     matter = models.ForeignKey(
         Matter, on_delete=models.PROTECT, null=True, blank=True, related_name="ai_outputs"
     )
+    query = models.TextField(blank=True, default="")
     content = models.TextField()
     status = models.CharField(max_length=16, choices=Status.choices, default=Status.NEEDS_REVIEW)
     superseded_by = models.ForeignKey(

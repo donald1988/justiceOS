@@ -88,6 +88,11 @@ class DocumentVersion(models.Model):
         max_length=16, choices=ProcessingStatus.choices, default=ProcessingStatus.QUARANTINED
     )
     scan_result = models.CharField(max_length=16, blank=True)
+    extracted_text = models.TextField(
+        blank=True,
+        default="",
+        help_text="Populated by the text-extraction pipeline once AVAILABLE; empty until then.",
+    )
     uploaded_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
     )

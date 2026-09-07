@@ -3,7 +3,7 @@
 import { useForm } from "react-hook-form";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { Plus, ShieldAlert } from "lucide-react";
+import { Download, Plus, ShieldAlert } from "lucide-react";
 
 import { apiRequest, ApiError } from "@/lib/api-client";
 import type { Matter, MatterDocument } from "@/lib/types";
@@ -88,6 +88,15 @@ export default function DocumentsPage() {
                     <ShieldAlert size={14} aria-hidden="true" />
                   )}
                   {document.latest_version?.processing_status ?? "PENDING"}
+                  {document.latest_version?.processing_status === "AVAILABLE" && (
+                    <a
+                      className="small-button"
+                      href={`/api/v1/documents/${document.id}/download/`}
+                      title="Download"
+                    >
+                      <Download size={14} aria-hidden="true" />
+                    </a>
+                  )}
                 </span>
               </article>
             ))}

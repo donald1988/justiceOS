@@ -1,10 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Sparkles } from "lucide-react";
 
-import { apiRequest, ApiError } from "@/lib/api-client";
+import { apiRequest, ApiError, formatApiErrorDetail } from "@/lib/api-client";
 import type { AIOutput } from "@/lib/types";
 
 const STATUS_LABEL: Record<AIOutput["status"], string> = {
@@ -29,11 +29,20 @@ export default function AIPanel({ matterId }: { matterId: string }) {
   const [error, setError] = useState<string | null>(null);
   const [isAsking, setIsAsking] = useState(false);
   const [decidingId, setDecidingId] = useState<string | null>(null);
+  const threadEndRef = useRef<HTMLDivElement | null>(null);
 
   const outputsQuery = useQuery({
     queryKey: ["ai-outputs", matterId],
     queryFn: () => apiRequest<AIOutput[]>(`/api/v1/ai/matters/${matterId}/outputs/`),
   });
+
+  // Outputs come back newest-first (AIOutput's default ordering); a chat thread reads
+  // oldest-to-newest, top-to-bottom.
+  const outputs = [...(outputsQuery.data ?? [])].reverse();
+
+  useEffect(() => {
+    threadEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [outputs.length]);
 
   async function refresh() {
     await queryClient.invalidateQueries({ queryKey: ["ai-outputs", matterId] });
@@ -49,7 +58,11 @@ export default function AIPanel({ matterId }: { matterId: string }) {
       setQuery("");
       await refresh();
     } catch (submitError) {
-      setError(submitError instanceof ApiError ? String(submitError.detail) : "Could not ask AI assistant.");
+      setError(
+        submitError instanceof ApiError
+          ? formatApiErrorDetail(submitError.detail)
+          : "Could not ask AI assistant."
+      );
     } finally {
       setIsAsking(false);
     }
@@ -59,27 +72,78 @@ export default function AIPanel({ matterId }: { matterId: string }) {
     setError(null);
     setDecidingId(outputId);
     try {
-      await apiRequest(`/api/v1/ai/outputs/${outputId}/approve/`, { method: "POST", body: { decision } });
+      await apiRequest(`/api/v1/ai/outputs/${outputId}/approve/`, {
+        method: "POST",
+        body: { decision },
+      });
       await refresh();
     } catch (submitError) {
-      setError(submitError instanceof ApiError ? String(submitError.detail) : "Could not record decision.");
+      setError(
+        submitError instanceof ApiError
+          ? formatApiErrorDetail(submitError.detail)
+          : "Could not record decision."
+      );
     } finally {
       setDecidingId(null);
     }
   }
 
-  const outputs = outputsQuery.data ?? [];
-
   return (
-    <section className="panel matters-panel">
+    <section className="panel matters-panel chat-panel">
       <div className="panel-heading">
         <div>
           <p className="eyebrow">AI assistant</p>
           <h2>Ask about this matter</h2>
         </div>
       </div>
-      <form className="simple-form" onSubmit={handleAsk}>
-        <label className="field-label" htmlFor="ai-query">
+
+      <div className="chat-thread">
+        {outputs.length === 0 && (
+          <p className="empty-state">
+            Ask a question below to get a cited, attorney-reviewable answer.
+          </p>
+        )}
+        {outputs.map((output) => (
+          <div className="chat-exchange" key={output.id}>
+            <div className="chat-bubble chat-bubble-user">
+              <span>{output.query || "(question not recorded)"}</span>
+            </div>
+            <div className="chat-bubble chat-bubble-ai">
+              <span className={`status-pill ${STATUS_CLASS[output.status]}`}>
+                {STATUS_LABEL[output.status]}
+              </span>
+              <p>{output.content}</p>
+              <span className="chat-meta">
+                {output.citations.length} source{output.citations.length === 1 ? "" : "s"} cited
+              </span>
+              {(output.status === "GENERATED" || output.status === "NEEDS_REVIEW") && (
+                <span className="row-actions">
+                  <button
+                    className="small-button primary"
+                    disabled={decidingId === output.id}
+                    onClick={() => handleDecision(output.id, "APPROVED")}
+                    type="button"
+                  >
+                    Approve
+                  </button>
+                  <button
+                    className="small-button"
+                    disabled={decidingId === output.id}
+                    onClick={() => handleDecision(output.id, "REJECTED")}
+                    type="button"
+                  >
+                    Reject
+                  </button>
+                </span>
+              )}
+            </div>
+          </div>
+        ))}
+        <div ref={threadEndRef} />
+      </div>
+
+      <form className="chat-composer" onSubmit={handleAsk}>
+        <label className="sr-only" htmlFor="ai-query">
           Question
         </label>
         <input
@@ -89,47 +153,11 @@ export default function AIPanel({ matterId }: { matterId: string }) {
           placeholder="e.g. Does the lease establish a landlord duty to maintain heating?"
           value={query}
         />
-        {error && <p className="field-error">{error}</p>}
-        <button className="new-button auth-submit" disabled={isAsking} type="submit">
-          <Sparkles size={16} aria-hidden="true" /> {isAsking ? "Asking..." : "Ask AI"}
+        <button className="new-button" disabled={isAsking} type="submit">
+          <Sparkles size={16} aria-hidden="true" /> {isAsking ? "Asking..." : "Ask"}
         </button>
       </form>
-
-      <div className="matter-list">
-        {outputs.length === 0 && <p className="empty-state">No AI answers yet for this matter.</p>}
-        {outputs.map((output) => (
-          <article className="matter-row ai-row" key={output.id}>
-            <span className="matter-status" aria-hidden="true" />
-            <div className="matter-info">
-              <strong>{output.content}</strong>
-              <span className="matter-info-meta">
-                <span className={`status-pill ${STATUS_CLASS[output.status]}`}>{STATUS_LABEL[output.status]}</span>
-                {output.citations.length} source{output.citations.length === 1 ? "" : "s"} cited
-              </span>
-            </div>
-            {(output.status === "GENERATED" || output.status === "NEEDS_REVIEW") && (
-              <span className="row-actions">
-                <button
-                  className="small-button primary"
-                  disabled={decidingId === output.id}
-                  onClick={() => handleDecision(output.id, "APPROVED")}
-                  type="button"
-                >
-                  Approve
-                </button>
-                <button
-                  className="small-button"
-                  disabled={decidingId === output.id}
-                  onClick={() => handleDecision(output.id, "REJECTED")}
-                  type="button"
-                >
-                  Reject
-                </button>
-              </span>
-            )}
-          </article>
-        ))}
-      </div>
+      {error && <p className="field-error chat-error">{error}</p>}
     </section>
   );
 }

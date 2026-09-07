@@ -106,6 +106,7 @@ export type SourceCitation = {
 export type AIOutput = {
   id: string;
   matter: string;
+  query: string;
   content: string;
   status: AIOutputStatus;
   citations: SourceCitation[];
@@ -114,7 +115,7 @@ export type AIOutput = {
 };
 
 export type CourtEventType = "HEARING" | "TRIAL" | "DEPOSITION" | "MEDIATION" | "ARBITRATION" | "OTHER";
-export type CourtEventStatus = "SCHEDULED" | "COMPLETED" | "CANCELLED" | "POSTPONED";
+export type CourtEventStatus = "SCHEDULED" | "COMPLETED" | "CANCELLED" | "POSTPONED" | "ARCHIVED";
 
 export type CourtEvent = {
   id: string;
@@ -182,4 +183,38 @@ export type PortalDocument = {
   category: string;
   latest_version: DocumentVersion | null;
   created_at: string;
+};
+
+export type SubscriptionPlan = {
+  code: string;
+  name: string;
+  description: string;
+  price_cents: number;
+  billing_interval: "MONTH" | "YEAR";
+  seat_limit: number | null;
+  matter_limit: number | null;
+  sort_order: number;
+};
+
+export type OrganizationSubscription = {
+  id: string;
+  plan: SubscriptionPlan;
+  status: "TRIALING" | "ACTIVE" | "PAST_DUE" | "CANCELED";
+  seats_purchased: number;
+  current_period_end: string | null;
+  canceled_at: string | null;
+  seats_used?: number;
+};
+
+export type NextBestActionPriority = "CRITICAL" | "HIGH" | "NORMAL";
+
+export type NextBestAction = {
+  priority: NextBestActionPriority;
+  title: string;
+  matter_id: string;
+  matter_title: string;
+  reason: string;
+  source: string;
+  recommended_action: string;
+  requires_review: boolean;
 };

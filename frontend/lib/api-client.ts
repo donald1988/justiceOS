@@ -19,6 +19,20 @@ function readCookie(name: string): string | null {
   return match ? decodeURIComponent(match[1]) : null;
 }
 
+/** Flattens either a `{detail: "..."}` payload or a DRF field-error dict into a readable string. */
+export function formatApiErrorDetail(detail: unknown): string {
+  if (typeof detail === "string") return detail;
+  if (detail && typeof detail === "object") {
+    const record = detail as Record<string, unknown>;
+    if (typeof record.detail === "string") return record.detail;
+    const messages = Object.values(record).flatMap((value) =>
+      Array.isArray(value) ? value.map(String) : [String(value)]
+    );
+    if (messages.length > 0) return messages.join(" ");
+  }
+  return "Something went wrong.";
+}
+
 /** Bootstraps the csrftoken cookie; must be called before the first mutating request. */
 export async function ensureCsrfCookie(): Promise<void> {
   await fetch(`${API_BASE_URL}/api/v1/auth/csrf/`, { credentials: "include" });

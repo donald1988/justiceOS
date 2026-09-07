@@ -7,6 +7,8 @@ import { ChevronRight, Clock3 } from "lucide-react";
 import { apiRequest } from "@/lib/api-client";
 import type { Client, Matter } from "@/lib/types";
 
+import AttentionCenter from "./attention-center";
+
 export default function DashboardPage() {
   const mattersQuery = useQuery({
     queryKey: ["matters"],
@@ -43,6 +45,8 @@ export default function DashboardPage() {
           <span className="metric-note">Across your organization</span>
         </article>
       </section>
+
+      <AttentionCenter />
 
       <section className="dashboard-grid">
         <section className="panel matters-panel">

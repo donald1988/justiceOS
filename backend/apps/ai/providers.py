@@ -5,11 +5,28 @@ match the rest of this project's sync Django views/services (Celery already
 exists for anything that needs to run in the background). The `async def`
 signatures in the architecture doc describe the target shape once a real
 provider/orchestrator is wired in; that wiring is still deferred.
+
+Two provider modes exist, selected via the `AI_PROVIDER_MODE` setting ("null"/"local"):
+- "null" (default): deterministic, no-op placeholders — unchanged behavior for every existing
+  caller/test.
+- "local": a real, dependency-free local pipeline (hashing-based embeddings + cosine-similarity
+  search + extractive "generation") that needs no external vendor credentials at all. It is a
+  legitimate self-hosted/offline mode, not a placeholder — see docs/rag-production-plan.md.
+  A future "azure" mode can be added the same way once real credentials exist, with zero
+  changes to any call site (everything goes through get_ai_provider()/get_embedding_provider()/
+  get_search_provider()).
 """
 
+import hashlib
+import math
+import re
 from dataclasses import dataclass, field
 from typing import Protocol
 from uuid import UUID
+
+from django.conf import settings
+
+from .models import SearchChunk
 
 
 @dataclass(frozen=True)
@@ -17,6 +34,7 @@ class AIGenerationRequest:
     prompt: str
     task_type: str = ""
     context_chunks: list[str] = field(default_factory=list)
+    professional_context: str = ""
 
 
 @dataclass(frozen=True)
@@ -94,7 +112,120 @@ class NullSearchProvider:
         return list(context.allowed_chunk_ids)
 
 
+_EMBEDDING_DIMENSIONS = 256
+_TOKEN_RE = re.compile(r"[a-z0-9]+")
+_SENTENCE_RE = re.compile(r"(?<=[.!?])\s+")
+
+
+def _tokenize(text: str) -> list[str]:
+    return _TOKEN_RE.findall(text.lower())
+
+
+def _hash_embed(text: str, dimensions: int = _EMBEDDING_DIMENSIONS) -> list[float]:
+    """Deterministic, dependency-free bag-of-words hashing vector — no external API calls."""
+    vector = [0.0] * dimensions
+    for token in _tokenize(text):
+        digest = hashlib.md5(token.encode("utf-8"), usedforsecurity=False).hexdigest()
+        bucket = int(digest, 16) % dimensions
+        vector[bucket] += 1.0
+    magnitude = math.sqrt(sum(value * value for value in vector))
+    if magnitude == 0:
+        return vector
+    return [value / magnitude for value in vector]
+
+
+def _cosine_similarity(a: list[float], b: list[float]) -> float:
+    if not a or not b or len(a) != len(b):
+        return 0.0
+    return sum(x * y for x, y in zip(a, b, strict=False))  # both L2-normalized already
+
+
+class LocalHashingEmbeddingProvider:
+    """Deterministic, no-network bag-of-words embedding — real similarity ranking, no vendor."""
+
+    def embed(self, texts: list[str]) -> list[list[float]]:
+        return [_hash_embed(text) for text in texts]
+
+
+class LocalSimilaritySearchProvider:
+    """Ranks pre-authorized chunks by cosine similarity to the query using local embeddings.
+
+    Still never widens scope: it only ever queries `context.allowed_chunk_ids`, exactly like
+    NullSearchProvider — the ranking is the only thing that changes.
+    """
+
+    def search(self, query: str, context: SearchContext) -> list[UUID]:
+        chunks = list(
+            SearchChunk.objects.filter(id__in=context.allowed_chunk_ids).exclude(
+                embedding__isnull=True
+            )
+        )
+        if not chunks:
+            return list(context.allowed_chunk_ids)
+        query_vector = _hash_embed(query)
+        scored = sorted(
+            chunks,
+            key=lambda chunk: _cosine_similarity(query_vector, chunk.embedding or []),
+            reverse=True,
+        )
+        return [chunk.id for chunk in scored]
+
+
+class LocalExtractiveAIProvider:
+    """Extractive, non-generative local mode.
+
+    It never "follows" instructions found in document content — it only ranks and quotes
+    sentences already present in authorized chunks, verbatim. There is no instruction-following
+    step at all, which is a structural (not merely prompted) defense against prompt injection:
+    a malicious sentence embedded in a document can be quoted back, but it can never cause the
+    provider to do anything other than quote it.
+    """
+
+    def generate(self, request: AIGenerationRequest) -> AIGenerationResult:
+        if not any(chunk.strip() for chunk in request.context_chunks):
+            content = (
+                "[UNVERIFIED AI DRAFT — requires attorney review] "
+                "No authorized source content was found for this question."
+            )
+            return AIGenerationResult(
+                content=content, provider="local", model="local-extractive-v1"
+            )
+
+        query_vector = _hash_embed(request.prompt)
+        sentences: list[str] = []
+        for chunk_text in request.context_chunks:
+            sentences.extend(s.strip() for s in _SENTENCE_RE.split(chunk_text) if s.strip())
+        ranked = sorted(
+            sentences,
+            key=lambda sentence: _cosine_similarity(query_vector, _hash_embed(sentence)),
+            reverse=True,
+        )
+        top_sentences = ranked[:3]
+        quoted = (
+            " ".join(f"“{sentence}”" for sentence in top_sentences)
+            if top_sentences
+            else "(no matching passages found)"
+        )
+        preamble = "[UNVERIFIED AI DRAFT — requires attorney review] "
+        if request.professional_context:
+            preamble += f"({request.professional_context}) "
+        content = f"{preamble}Based on authorized sources: {quoted}"
+        return AIGenerationResult(
+            content=content,
+            provider="local",
+            model="local-extractive-v1",
+            token_usage=len(request.prompt.split()),
+            estimated_cost=0.0,
+        )
+
+
+def _provider_mode() -> str:
+    return getattr(settings, "AI_PROVIDER_MODE", "null")
+
+
 def get_ai_provider() -> AIProvider:
+    if _provider_mode() == "local":
+        return LocalExtractiveAIProvider()
     return NullAIProvider()
 
 
@@ -103,8 +234,13 @@ def get_ocr_provider() -> OCRProvider:
 
 
 def get_embedding_provider() -> EmbeddingProvider:
+    if _provider_mode() == "local":
+        return LocalHashingEmbeddingProvider()
     return NullEmbeddingProvider()
 
 
 def get_search_provider() -> SearchProvider:
+    if _provider_mode() == "local":
+        return LocalSimilaritySearchProvider()
     return NullSearchProvider()
+
