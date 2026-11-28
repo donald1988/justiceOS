@@ -1,7 +1,7 @@
 import { useMutation } from "@tanstack/react-query";
 
 import { apiRequest } from "./api-client";
-import type { Organization, OrganizationSubscription } from "./types";
+import type { Organization, OrganizationSubscription, TeamMember } from "./types";
 
 export function useActivateOrganization() {
   return useMutation({
@@ -29,5 +29,19 @@ export function useCancelSubscription() {
       apiRequest<OrganizationSubscription>("/api/v1/billing/subscription/cancel/", {
         method: "POST",
       }),
+  });
+}
+
+export type CreateTeamMemberInput = {
+  first_name: string;
+  last_name: string;
+  email: string;
+  role_id: string;
+};
+
+export function useCreateTeamMember() {
+  return useMutation({
+    mutationFn: (input: CreateTeamMemberInput) =>
+      apiRequest<TeamMember>("/api/v1/organizations/team/", { method: "POST", body: input }),
   });
 }

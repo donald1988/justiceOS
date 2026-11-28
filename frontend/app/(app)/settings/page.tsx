@@ -1,21 +1,89 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { UserPlus } from "lucide-react";
 
-import { apiRequest, ApiError } from "@/lib/api-client";
-import { useCancelSubscription, useSubscribeToPlan } from "@/lib/mutations";
+import { apiRequest, ApiError, formatApiErrorDetail } from "@/lib/api-client";
+import { useCancelSubscription, useCreateTeamMember, useSubscribeToPlan } from "@/lib/mutations";
 import { useMemberships } from "@/lib/session";
-import type { LegalProfessional, OrganizationSubscription, SubscriptionPlan } from "@/lib/types";
+import type {
+  DirectoryInquiry,
+  Jurisdiction,
+  LegalProfessional,
+  OrganizationRole,
+  OrganizationSubscription,
+  SubscriptionPlan,
+  TeamMember,
+} from "@/lib/types";
 
 export default function SettingsPage() {
   const queryClient = useQueryClient();
   const [billingError, setBillingError] = useState<string | null>(null);
+  const [teamError, setTeamError] = useState<string | null>(null);
+  const [newMemberFirstName, setNewMemberFirstName] = useState("");
+  const [newMemberLastName, setNewMemberLastName] = useState("");
+  const [newMemberEmail, setNewMemberEmail] = useState("");
+  const [newMemberRoleId, setNewMemberRoleId] = useState("");
   const membershipsQuery = useMemberships(true);
   const professionalQuery = useQuery({
     queryKey: ["professional-me"],
     queryFn: () => apiRequest<LegalProfessional>("/api/v1/professionals/me/"),
   });
+  const [listingError, setListingError] = useState<string | null>(null);
+  const [isSavingListing, setIsSavingListing] = useState(false);
+  const [bio, setBio] = useState("");
+  const [yearsOfExperience, setYearsOfExperience] = useState("");
+  const [publicLocation, setPublicLocation] = useState("");
+  const [isPublicListed, setIsPublicListed] = useState(false);
+  const [jurisdictionId, setJurisdictionId] = useState("");
+
+  const jurisdictionsQuery = useQuery({
+    queryKey: ["jurisdictions"],
+    queryFn: () => apiRequest<Jurisdiction[]>("/api/v1/jurisdictions/"),
+  });
+  // States only: the catalog also holds "US" and "US-FED", which aren't states a
+  // directory visitor would search by.
+  const states = jurisdictionsQuery.data?.filter((j) => j.parent && j.code !== "US-FED") ?? [];
+
+  useEffect(() => {
+    if (!professionalQuery.data) return;
+    setBio(professionalQuery.data.bio);
+    setYearsOfExperience(professionalQuery.data.years_of_experience?.toString() ?? "");
+    setPublicLocation(professionalQuery.data.public_location);
+    setIsPublicListed(professionalQuery.data.is_public_listed);
+    setJurisdictionId(professionalQuery.data.default_jurisdiction?.id ?? "");
+  }, [professionalQuery.data]);
+
+  const inquiriesQuery = useQuery({
+    queryKey: ["directory-inquiries"],
+    queryFn: () => apiRequest<DirectoryInquiry[]>("/api/v1/professionals/directory/inquiries/"),
+    enabled: Boolean(professionalQuery.data),
+  });
+
+  async function handleSaveListing() {
+    setListingError(null);
+    setIsSavingListing(true);
+    try {
+      await apiRequest("/api/v1/professionals/me/", {
+        method: "PATCH",
+        body: {
+          bio,
+          years_of_experience: yearsOfExperience ? Number(yearsOfExperience) : null,
+          public_location: publicLocation,
+          is_public_listed: isPublicListed,
+          default_jurisdiction_id: jurisdictionId || null,
+        },
+      });
+      await queryClient.invalidateQueries({ queryKey: ["professional-me"] });
+    } catch (error) {
+      setListingError(
+        error instanceof ApiError ? formatApiErrorDetail(error.detail) : "Could not save listing."
+      );
+    } finally {
+      setIsSavingListing(false);
+    }
+  }
   const plansQuery = useQuery({
     queryKey: ["billing-plans"],
     queryFn: () => apiRequest<SubscriptionPlan[]>("/api/v1/billing/plans/"),
@@ -28,6 +96,37 @@ export default function SettingsPage() {
   const cancelSubscription = useCancelSubscription();
 
   const organization = membershipsQuery.data?.[0]?.organization;
+  const isFirm = organization?.organization_type !== "INDIVIDUAL";
+  const teamQuery = useQuery({
+    queryKey: ["team"],
+    queryFn: () => apiRequest<TeamMember[]>("/api/v1/organizations/team/"),
+    enabled: isFirm,
+  });
+  const rolesQuery = useQuery({
+    queryKey: ["organization-roles"],
+    queryFn: () => apiRequest<OrganizationRole[]>("/api/v1/organizations/roles/"),
+    enabled: isFirm,
+  });
+  const createTeamMember = useCreateTeamMember();
+
+  async function handleAddTeamMember() {
+    setTeamError(null);
+    try {
+      await createTeamMember.mutateAsync({
+        first_name: newMemberFirstName,
+        last_name: newMemberLastName,
+        email: newMemberEmail,
+        role_id: newMemberRoleId,
+      });
+      setNewMemberFirstName("");
+      setNewMemberLastName("");
+      setNewMemberEmail("");
+      setNewMemberRoleId("");
+      await queryClient.invalidateQueries({ queryKey: ["team"] });
+    } catch (error) {
+      setTeamError(error instanceof ApiError ? String(error.detail) : "Could not add team member.");
+    }
+  }
   const professional = professionalQuery.data;
   const subscription = subscriptionQuery.data;
 
@@ -91,9 +190,181 @@ export default function SettingsPage() {
               {professional?.practice_areas.map((link) => link.practice_area.display_name).join(", ") ||
                 "No practice areas selected."}
             </p>
+
+            <label className="field-label" htmlFor="bio">
+              Bio
+            </label>
+            <textarea
+              className="text-input"
+              id="bio"
+              onChange={(event) => setBio(event.target.value)}
+              rows={3}
+              value={bio}
+            />
+
+            <label className="field-label" htmlFor="years">
+              Years of experience
+            </label>
+            <input
+              className="text-input"
+              id="years"
+              min={0}
+              onChange={(event) => setYearsOfExperience(event.target.value)}
+              type="number"
+              value={yearsOfExperience}
+            />
+
+            <label className="field-label" htmlFor="practice-state">
+              Practice state
+            </label>
+            <select
+              className="text-input"
+              id="practice-state"
+              onChange={(event) => setJurisdictionId(event.target.value)}
+              value={jurisdictionId}
+            >
+              <option value="">Not set</option>
+              {states.map((state) => (
+                <option key={state.id} value={state.id}>
+                  {state.display_name}
+                </option>
+              ))}
+            </select>
+
+            <label className="field-label" htmlFor="public-location">
+              Location shown publicly
+            </label>
+            <input
+              className="text-input"
+              id="public-location"
+              onChange={(event) => setPublicLocation(event.target.value)}
+              placeholder="e.g. Downtown Los Angeles office"
+              value={publicLocation}
+            />
+
+            <label className="field-label" htmlFor="public-listed" style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <input
+                checked={isPublicListed}
+                id="public-listed"
+                onChange={(event) => setIsPublicListed(event.target.checked)}
+                style={{ width: "auto" }}
+                type="checkbox"
+              />
+              List me in the public JusticeOS directory
+            </label>
+
+            {listingError && <p className="field-error">{listingError}</p>}
+            <button
+              className="small-button primary"
+              disabled={isSavingListing}
+              onClick={handleSaveListing}
+              style={{ marginTop: 12 }}
+              type="button"
+            >
+              {isSavingListing ? "Saving..." : "Save profile"}
+            </button>
           </div>
         </section>
       </section>
+
+      {inquiriesQuery.data && inquiriesQuery.data.length > 0 && (
+        <section className="panel matters-panel" style={{ marginTop: 24 }}>
+          <div className="panel-heading">
+            <h2>Directory inquiries</h2>
+          </div>
+          <div className="matter-list">
+            {inquiriesQuery.data.map((inquiry) => (
+              <article className="matter-row" key={inquiry.id} style={{ gridTemplateColumns: "minmax(0,1fr) auto" }}>
+                <div className="matter-info">
+                  <strong>
+                    {inquiry.name} <small>({inquiry.email}{inquiry.phone ? `, ${inquiry.phone}` : ""})</small>
+                  </strong>
+                  <span>{inquiry.message}</span>
+                </div>
+                <span className="due">{new Date(inquiry.created_at).toLocaleDateString()}</span>
+              </article>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {isFirm && (
+        <section className="panel matters-panel" style={{ marginTop: 24 }}>
+          <div className="panel-heading">
+            <h2>Team</h2>
+          </div>
+          <div className="settings-body">
+            <p className="subtle">
+              Add lawyers directly under {organization?.name}. They get immediate access and set
+              their own password the first time they sign in.
+            </p>
+
+            <div className="matter-list" style={{ marginTop: 12 }}>
+              {teamQuery.data?.map((member) => (
+                <div className="matter-row" key={member.id} style={{ gridTemplateColumns: "minmax(0,1fr) auto" }}>
+                  <div className="matter-info">
+                    <strong>
+                      {member.first_name} {member.last_name}
+                    </strong>
+                    <span>{member.email}</span>
+                  </div>
+                  <span className="status-pill confirmed">{member.role_name}</span>
+                </div>
+              ))}
+            </div>
+
+            <div className="inline-form" style={{ marginTop: 16 }}>
+              <input
+                className="text-input"
+                onChange={(event) => setNewMemberFirstName(event.target.value)}
+                placeholder="First name"
+                value={newMemberFirstName}
+              />
+              <input
+                className="text-input"
+                onChange={(event) => setNewMemberLastName(event.target.value)}
+                placeholder="Last name"
+                value={newMemberLastName}
+              />
+              <input
+                className="text-input"
+                onChange={(event) => setNewMemberEmail(event.target.value)}
+                placeholder="Email"
+                type="email"
+                value={newMemberEmail}
+              />
+              <select
+                className="text-input"
+                onChange={(event) => setNewMemberRoleId(event.target.value)}
+                value={newMemberRoleId}
+              >
+                <option value="">Select role...</option>
+                {rolesQuery.data?.map((role) => (
+                  <option key={role.id} value={role.id}>
+                    {role.name}
+                  </option>
+                ))}
+              </select>
+              <button
+                className="small-button primary"
+                disabled={
+                  createTeamMember.isPending ||
+                  !newMemberFirstName ||
+                  !newMemberLastName ||
+                  !newMemberEmail ||
+                  !newMemberRoleId
+                }
+                onClick={handleAddTeamMember}
+                type="button"
+              >
+                <UserPlus size={14} aria-hidden="true" />{" "}
+                {createTeamMember.isPending ? "Adding..." : "Add lawyer"}
+              </button>
+            </div>
+            {teamError && <p className="field-error">{teamError}</p>}
+          </div>
+        </section>
+      )}
 
       <section className="panel matters-panel" style={{ marginTop: 24 }}>
         <div className="panel-heading">

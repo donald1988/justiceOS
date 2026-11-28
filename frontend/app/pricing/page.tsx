@@ -26,6 +26,7 @@ export default function PricingPage() {
           <span>JusticeOS</span>
         </Link>
         <nav className="landing-nav">
+          <Link href="/directory">Find a lawyer</Link>
           <Link href="/login">Sign in</Link>
           <Link className="new-button" href="/register">
             Create account

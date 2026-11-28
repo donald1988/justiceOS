@@ -1,12 +1,13 @@
 "use client";
 
 import Link from "next/link";
+import { ArrowLeft } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { apiRequest, ApiError } from "@/lib/api-client";
 
@@ -23,6 +24,14 @@ export default function RegisterPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const [formError, setFormError] = useState<string | null>(null);
+  // Starts false (matching SSR output) so the submit button stays disabled until this
+  // component has hydrated. Otherwise a click or Enter press that lands before React
+  // attaches onSubmit falls through to a native HTML form submission, which reloads the
+  // page as a GET request with the password exposed in the URL query string.
+  const [isHydrated, setIsHydrated] = useState(false);
+  useEffect(() => {
+    setIsHydrated(true);
+  }, []);
   const {
     register,
     handleSubmit,
@@ -46,9 +55,13 @@ export default function RegisterPage() {
 
   return (
     <main className="auth-shell">
-      <form className="auth-card" onSubmit={onSubmit} noValidate>
-        <h1>Create your workspace</h1>
-        <p className="subtle">Start with your account. You will choose your practice details next.</p>
+      <div className="auth-card-wrap">
+        <Link className="secondary-link auth-back-home" href="/">
+          <ArrowLeft size={14} aria-hidden="true" /> Back to home
+        </Link>
+        <form className="auth-card" onSubmit={onSubmit} noValidate>
+          <h1>Create your workspace</h1>
+          <p className="subtle">Start with your account. You will choose your practice details next.</p>
 
         <div className="field-row">
           <div>
@@ -87,14 +100,15 @@ export default function RegisterPage() {
 
         {formError && <p className="field-error">{formError}</p>}
 
-        <button className="new-button auth-submit" disabled={isSubmitting} type="submit">
+        <button className="new-button auth-submit" disabled={isSubmitting || !isHydrated} type="submit">
           {isSubmitting ? "Creating account..." : "Create account"}
         </button>
 
         <p className="auth-footer">
-          Already have an account? <Link href="/login">Sign in</Link>
-        </p>
-      </form>
+            Already have an account? <Link href="/login">Sign in</Link>
+          </p>
+        </form>
+      </div>
     </main>
   );
 }

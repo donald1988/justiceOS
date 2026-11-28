@@ -20,6 +20,8 @@ from .serializers import (
     EthicalWallReadSerializer,
     MatterAssignmentSerializer,
     MatterCreateSerializer,
+    MatterMessageCreateSerializer,
+    MatterMessageSerializer,
     MatterPermissionSerializer,
     MatterSerializer,
     TemporaryAccessGrantSerializer,
@@ -30,6 +32,7 @@ from .services import (
     create_matter,
     decide_emergency_access,
     grant_temporary_access,
+    post_matter_message,
     request_emergency_access,
     set_matter_permission,
 )
@@ -294,3 +297,43 @@ class EmergencyAccessDecisionView(APIView):
             grant_duration=timedelta(hours=serializer.validated_data["grant_duration_hours"]),
         )
         return Response(EmergencyAccessRequestReadSerializer(access_request).data)
+
+
+class MatterMessageListView(APIView):
+    """A matter's private message thread, from the firm side."""
+
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request, matter_id):
+        membership = _active_membership(request)
+        if membership is None:
+            return Response(
+                {"detail": "No active organization."}, status=status.HTTP_400_BAD_REQUEST
+            )
+        matter = get_accessible_matter(
+            organization_id=membership.organization_id, membership=membership, matter_id=matter_id
+        )
+        if matter is None:
+            return Response({"detail": "Matter not found."}, status=status.HTTP_404_NOT_FOUND)
+        return Response(MatterMessageSerializer(matter.messages.all(), many=True).data)
+
+    def post(self, request, matter_id):
+        membership = _active_membership(request)
+        if membership is None:
+            return Response(
+                {"detail": "No active organization."}, status=status.HTTP_400_BAD_REQUEST
+            )
+        matter = get_accessible_matter(
+            organization_id=membership.organization_id, membership=membership, matter_id=matter_id
+        )
+        if matter is None:
+            return Response({"detail": "Matter not found."}, status=status.HTTP_404_NOT_FOUND)
+        serializer = MatterMessageCreateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        message = post_matter_message(
+            matter=matter,
+            author=request.user,
+            author_is_client=False,
+            body=serializer.validated_data["body"],
+        )
+        return Response(MatterMessageSerializer(message).data, status=status.HTTP_201_CREATED)

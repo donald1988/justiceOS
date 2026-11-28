@@ -10,7 +10,7 @@ from celery import shared_task
 from .delivery import EmailDelivery, deliver_email
 
 
-@shared_task(bind=True, max_retries=5, default_retry_delay=30)
+@shared_task(bind=True, max_retries=5, default_retry_delay=30, ignore_result=True)
 def send_email_task(self, *, recipient: str, subject: str, body: str) -> None:
     try:
         deliver_email(EmailDelivery(recipient=recipient, subject=subject, body=body))

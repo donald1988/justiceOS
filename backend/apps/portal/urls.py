@@ -7,6 +7,7 @@ from .views import (
     PortalMatterDetailView,
     PortalMatterDocumentListView,
     PortalMatterListView,
+    PortalMatterMessageListView,
 )
 
 urlpatterns = [
@@ -25,6 +26,11 @@ urlpatterns = [
         "clients/<uuid:client_id>/matters/<uuid:matter_id>/documents/",
         PortalMatterDocumentListView.as_view(),
         name="portal-matter-document-list",
+    ),
+    path(
+        "clients/<uuid:client_id>/matters/<uuid:matter_id>/messages/",
+        PortalMatterMessageListView.as_view(),
+        name="portal-matter-message-list",
     ),
     path(
         "clients/<uuid:client_id>/documents/<uuid:document_id>/",

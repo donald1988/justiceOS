@@ -15,6 +15,7 @@ from .models import (
     EthicalWallMembership,
     Matter,
     MatterAssignment,
+    MatterMessage,
     MatterPermission,
     TemporaryAccessGrant,
 )
@@ -217,3 +218,27 @@ def decide_emergency_access(
         metadata={"status": request.status},
     )
     return request
+
+
+def post_matter_message(
+    *, matter: Matter, author, author_is_client: bool, body: str
+) -> MatterMessage:
+    message = MatterMessage.objects.create(
+        matter=matter, author=author, author_is_client=author_is_client, body=body
+    )
+    record_audit_event(
+        action="matter.message_posted",
+        resource_type="matter_message",
+        resource_id=message.id,
+        organization_id=matter.organization_id,
+        actor_id=author.id,
+    )
+    record_outbox_event(
+        event_type="matter.message_posted",
+        resource_type="matter_message",
+        resource_id=message.id,
+        organization_id=matter.organization_id,
+        actor_id=author.id,
+        payload={"matter_id": str(matter.id), "author_is_client": author_is_client},
+    )
+    return message

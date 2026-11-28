@@ -56,7 +56,10 @@ class RegisterView(APIView):
     def post(self, request):
         serializer = RegistrationSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        user, verification_token = register_user(**serializer.validated_data)
+        try:
+            user, verification_token = register_user(**serializer.validated_data)
+        except ValidationError as error:
+            return Response({"detail": error.messages}, status=status.HTTP_400_BAD_REQUEST)
         response = {"user": UserSerializer(user).data}
         if settings.DEBUG:
             response["verification_token"] = verification_token
@@ -133,7 +136,7 @@ class PasswordResetConfirmView(APIView):
         try:
             reset_password(**serializer.validated_data)
         except ValidationError as error:
-            return Response({"detail": error.message}, status=status.HTTP_400_BAD_REQUEST)
+            return Response({"detail": error.messages}, status=status.HTTP_400_BAD_REQUEST)
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
@@ -147,7 +150,7 @@ class EmailVerificationView(APIView):
         try:
             user = verify_email(**serializer.validated_data)
         except ValidationError as error:
-            return Response({"detail": error.message}, status=status.HTTP_400_BAD_REQUEST)
+            return Response({"detail": error.messages}, status=status.HTTP_400_BAD_REQUEST)
         return Response({"user": UserSerializer(user).data})
 
 
@@ -173,5 +176,5 @@ class MFAConfirmationView(APIView):
         try:
             recovery_codes = confirm_totp_enrollment(user=request.user, **serializer.validated_data)
         except ValidationError as error:
-            return Response({"detail": error.message}, status=status.HTTP_400_BAD_REQUEST)
+            return Response({"detail": error.messages}, status=status.HTTP_400_BAD_REQUEST)
         return Response({"recovery_codes": recovery_codes})

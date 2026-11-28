@@ -2,10 +2,11 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 
 from apps.audit.services import record_audit_event
-from apps.common.services import record_outbox_event
+from apps.common.services import dispatch_email, record_outbox_event
 from apps.organizations.models import Organization
 
 from .models import (
+    DirectoryInquiry,
     LegalProfessional,
     PracticeArea,
     ProfessionalPracticeArea,
@@ -120,3 +121,64 @@ def update_preferences(
             setattr(preference, field, value)
     preference.save()
     return preference
+
+
+def update_profile_fields(*, legal_professional: LegalProfessional, **fields) -> LegalProfessional:
+    allowed_fields = {
+        "display_title",
+        "bio",
+        "years_of_experience",
+        "public_location",
+        "is_public_listed",
+        "default_jurisdiction",
+    }
+    update_fields = []
+    for field, value in fields.items():
+        if field in allowed_fields:
+            setattr(legal_professional, field, value)
+            update_fields.append(field)
+    if update_fields:
+        legal_professional.save(update_fields=[*update_fields, "updated_at"])
+    return legal_professional
+
+
+@transaction.atomic
+def create_directory_inquiry(
+    *, legal_professional: LegalProfessional, requested_by, name: str, phone: str, message: str
+) -> DirectoryInquiry:
+    """Booking a consultation requires an account: `requested_by` is always a real,
+    authenticated user, and their account email is the only email we trust for contact —
+    not whatever a form field claims."""
+    inquiry = DirectoryInquiry.objects.create(
+        legal_professional=legal_professional,
+        organization=legal_professional.organization,
+        requested_by=requested_by,
+        name=name,
+        email=requested_by.email,
+        phone=phone,
+        message=message,
+    )
+    record_audit_event(
+        action="professional.directory_inquiry_received",
+        resource_type="directory_inquiry",
+        resource_id=inquiry.id,
+        organization_id=legal_professional.organization_id,
+        actor_id=requested_by.id,
+    )
+    record_outbox_event(
+        event_type="professional.directory_inquiry_received",
+        resource_type="directory_inquiry",
+        resource_id=inquiry.id,
+        organization_id=legal_professional.organization_id,
+        actor_id=requested_by.id,
+        payload={"email": requested_by.email},
+    )
+    dispatch_email(
+        recipient=legal_professional.user.email,
+        subject=f"New consultation request from {name}",
+        body=(
+            f"{name} ({requested_by.email}{', ' + phone if phone else ''}) contacted you "
+            f"through the JusticeOS directory:\n\n{message}"
+        ),
+    )
+    return inquiry

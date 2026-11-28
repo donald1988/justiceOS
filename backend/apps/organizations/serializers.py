@@ -1,6 +1,6 @@
 from rest_framework import serializers
 
-from .models import Organization, OrganizationMembership, UserPermission
+from .models import Organization, OrganizationMembership, Role, UserPermission
 
 
 class OrganizationSerializer(serializers.ModelSerializer):
@@ -36,6 +36,31 @@ class MembershipSerializer(serializers.ModelSerializer):
 class InvitationCreateSerializer(serializers.Serializer):
     email = serializers.EmailField()
     role_id = serializers.UUIDField()
+
+
+class TeamMemberSerializer(serializers.ModelSerializer):
+    email = serializers.EmailField(source="user.email", read_only=True)
+    first_name = serializers.CharField(source="user.first_name", read_only=True)
+    last_name = serializers.CharField(source="user.last_name", read_only=True)
+    role_id = serializers.UUIDField(source="role.id", read_only=True)
+    role_name = serializers.CharField(source="role.name", read_only=True)
+
+    class Meta:
+        model = OrganizationMembership
+        fields = ("id", "email", "first_name", "last_name", "role_id", "role_name", "joined_at")
+
+
+class TeamMemberCreateSerializer(serializers.Serializer):
+    email = serializers.EmailField()
+    first_name = serializers.CharField(max_length=150)
+    last_name = serializers.CharField(max_length=150)
+    role_id = serializers.UUIDField()
+
+
+class RoleSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Role
+        fields = ("id", "key", "name", "description")
 
 
 class InvitationAcceptSerializer(serializers.Serializer):

@@ -1,6 +1,6 @@
 from rest_framework import serializers
 
-from .models import Document, DocumentVersion
+from .models import Document, DocumentTemplate, DocumentVersion
 
 
 class DocumentVersionSerializer(serializers.ModelSerializer):
@@ -55,3 +55,37 @@ class DocumentUploadSerializer(serializers.Serializer):
 
 class DocumentShareSerializer(serializers.Serializer):
     client_id = serializers.UUIDField()
+
+
+class DocumentTemplateSerializer(serializers.ModelSerializer):
+    practice_area_name = serializers.CharField(
+        source="practice_area.display_name", default=None, read_only=True
+    )
+
+    class Meta:
+        model = DocumentTemplate
+        fields = (
+            "id",
+            "title",
+            "category",
+            "description",
+            "practice_area_name",
+            "body_text",
+            "created_at",
+        )
+        read_only_fields = ("id", "created_at")
+
+
+class DocumentTemplateCreateSerializer(serializers.Serializer):
+    title = serializers.CharField(max_length=255)
+    category = serializers.ChoiceField(
+        choices=Document.Category.choices, default=Document.Category.OTHER
+    )
+    description = serializers.CharField(max_length=500, required=False, allow_blank=True, default="")
+    practice_area_id = serializers.UUIDField(required=False, allow_null=True)
+    body_text = serializers.CharField()
+
+
+class ApplyDocumentTemplateSerializer(serializers.Serializer):
+    matter_id = serializers.UUIDField()
+    title = serializers.CharField(max_length=255, required=False, allow_blank=True)

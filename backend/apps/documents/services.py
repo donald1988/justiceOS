@@ -9,11 +9,11 @@ from django.utils import timezone
 
 from apps.audit.services import record_audit_event
 from apps.clients.models import Client
-from apps.common.services import record_outbox_event
+from apps.common.services import dispatch_task, record_outbox_event
 from apps.matters.models import Matter
 from apps.organizations.models import Organization
 
-from .models import Document, DocumentShare, DocumentVersion
+from .models import Document, DocumentShare, DocumentTemplate, DocumentVersion
 from .scanning import ScanResult, get_malware_scanner
 from .storage import get_storage_provider
 
@@ -70,7 +70,7 @@ def _create_version(
         # Function-local import: apps.ai depends on apps.documents, never the other way around.
         from apps.ai.tasks import process_document_version
 
-        transaction.on_commit(lambda: process_document_version.delay(version.id))
+        transaction.on_commit(lambda: dispatch_task(process_document_version, version.id))
     return version
 
 
@@ -168,3 +168,53 @@ def revoke_document_share(*, share: DocumentShare, revoked_by) -> DocumentShare:
         actor_id=revoked_by.id,
     )
     return share
+
+
+@transaction.atomic
+def create_document_template(
+    *,
+    organization: Organization,
+    created_by,
+    title: str,
+    category: str,
+    description: str,
+    body_text: str,
+    practice_area=None,
+) -> DocumentTemplate:
+    template = DocumentTemplate.objects.create(
+        organization=organization,
+        created_by=created_by,
+        title=title,
+        category=category,
+        description=description,
+        body_text=body_text,
+        practice_area=practice_area,
+    )
+    record_audit_event(
+        action="document.template_created",
+        resource_type="document_template",
+        resource_id=template.id,
+        organization_id=organization.id,
+        actor_id=created_by.id,
+    )
+    return template
+
+
+def apply_document_template(
+    *, template: DocumentTemplate, matter: Matter, applied_by, title: str = ""
+) -> Document:
+    """Turns a reusable template into a real matter document in one step."""
+    if matter.organization_id != template.organization_id:
+        raise ValidationError("Matter does not belong to this organization.")
+    document_title = title or template.title
+    return upload_document(
+        organization=matter.organization,
+        matter=matter,
+        uploaded_by=applied_by,
+        title=document_title,
+        original_filename=f"{document_title}.txt",
+        content_type="text/plain",
+        content=template.body_text.encode("utf-8"),
+        category=template.category,
+        classification=Document.Classification.INTERNAL,
+    )

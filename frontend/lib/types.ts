@@ -37,11 +37,22 @@ export type PracticeArea = {
   display_name: string;
 };
 
+export type Jurisdiction = {
+  id: string;
+  code: string;
+  display_name: string;
+  parent: string | null;
+};
+
 export type LegalProfessional = {
   id: string;
   professional_type: ProfessionalType;
   display_title: string;
   bio: string;
+  years_of_experience: number | null;
+  public_location: string;
+  is_public_listed: boolean;
+  default_jurisdiction: Jurisdiction | null;
   onboarding_completed: boolean;
   practice_areas: { practice_area: PracticeArea; is_primary: boolean }[];
 };
@@ -204,6 +215,66 @@ export type OrganizationSubscription = {
   current_period_end: string | null;
   canceled_at: string | null;
   seats_used?: number;
+};
+
+export type MatterMessage = {
+  id: string;
+  author_name: string;
+  author_is_client: boolean;
+  body: string;
+  created_at: string;
+};
+
+export type PublicProfessional = {
+  id: string;
+  organization_id: string;
+  organization_name: string;
+  professional_type_name: string;
+  professional_type_code: string;
+  jurisdiction_name: string | null;
+  jurisdiction_code: string | null;
+  display_title: string;
+  bio: string;
+  years_of_experience: number | null;
+  public_location: string;
+  practice_areas: string[];
+};
+
+export type DocumentTemplate = {
+  id: string;
+  title: string;
+  category: string;
+  description: string;
+  practice_area_name: string | null;
+  body_text: string;
+  created_at: string;
+};
+
+export type DirectoryInquiry = {
+  id: string;
+  professional_name: string;
+  name: string;
+  email: string;
+  phone: string;
+  message: string;
+  created_at: string;
+};
+
+export type OrganizationRole = {
+  id: string;
+  key: string;
+  name: string;
+  description: string;
+};
+
+export type TeamMember = {
+  id: string;
+  email: string;
+  first_name: string;
+  last_name: string;
+  role_id: string;
+  role_name: string;
+  joined_at: string;
 };
 
 export type NextBestActionPriority = "CRITICAL" | "HIGH" | "NORMAL";

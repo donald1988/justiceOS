@@ -1,12 +1,15 @@
 from django.urls import path
 
 from .views import (
+    DirectoryInquiryCreateView,
+    DirectoryInquiryListView,
     MyPracticeAreasView,
     MyProfessionalPreferenceView,
     MyProfessionalProfileView,
     MyProfessionalTypeView,
     PracticeAreaListView,
     ProfessionalTypeListView,
+    PublicDirectoryListView,
 )
 
 urlpatterns = [
@@ -22,4 +25,11 @@ urlpatterns = [
         MyProfessionalPreferenceView.as_view(),
         name="professional-me-preferences",
     ),
+    path("directory/", PublicDirectoryListView.as_view(), name="professional-directory"),
+    path(
+        "directory/<uuid:professional_id>/inquiries/",
+        DirectoryInquiryCreateView.as_view(),
+        name="professional-directory-inquiry-create",
+    ),
+    path("directory/inquiries/", DirectoryInquiryListView.as_view(), name="directory-inquiry-list"),
 ]

@@ -21,7 +21,7 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
   async function handleSignOut() {
     await apiRequest("/api/v1/auth/logout/", { method: "POST" });
     await queryClient.invalidateQueries({ queryKey: ["session"] });
-    router.push("/login");
+    router.push("/");
   }
 
   if (sessionQuery.isLoading) {

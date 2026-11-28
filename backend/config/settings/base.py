@@ -156,6 +156,11 @@ CELERY_BROKER_URL = os.getenv(
     "CELERY_BROKER_URL", os.getenv("REDIS_URL", "redis://localhost:6379/0")
 )
 CELERY_RESULT_BACKEND = os.getenv("CELERY_RESULT_BACKEND", CELERY_BROKER_URL)
+# Nothing in this codebase ever reads a task's AsyncResult back (no .get()/.state polling
+# anywhere) — every task is dispatched fire-and-forget. Without this, Celery still opens a
+# result-backend handshake on every .delay() call, so a Redis hiccup turns a successful,
+# already-committed action (registration, document upload, ...) into a request-killing 500.
+CELERY_TASK_IGNORE_RESULT = True
 CELERY_TASK_TRACK_STARTED = True
 CELERY_TASK_TIME_LIMIT = 300
 CELERY_TASK_SOFT_TIME_LIMIT = 270

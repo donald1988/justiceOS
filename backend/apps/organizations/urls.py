@@ -7,6 +7,8 @@ from .views import (
     InvitationView,
     MyMembershipsView,
     OrganizationCreateView,
+    RoleListView,
+    TeamView,
 )
 
 urlpatterns = [
@@ -18,4 +20,6 @@ urlpatterns = [
         "invitations/accept/", InvitationAcceptView.as_view(), name="organization-invitation-accept"
     ),
     path("permissions/", DirectPermissionView.as_view(), name="organization-direct-permission"),
+    path("roles/", RoleListView.as_view(), name="organization-roles"),
+    path("team/", TeamView.as_view(), name="organization-team"),
 ]

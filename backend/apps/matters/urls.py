@@ -7,6 +7,7 @@ from .views import (
     MatterAssignmentView,
     MatterDetailView,
     MatterListCreateView,
+    MatterMessageListView,
     MatterPermissionView,
     TemporaryAccessGrantView,
 )
@@ -14,6 +15,7 @@ from .views import (
 urlpatterns = [
     path("", MatterListCreateView.as_view(), name="matter-list-create"),
     path("<uuid:matter_id>/", MatterDetailView.as_view(), name="matter-detail"),
+    path("<uuid:matter_id>/messages/", MatterMessageListView.as_view(), name="matter-messages"),
     path("<uuid:matter_id>/assignments/", MatterAssignmentView.as_view(), name="matter-assignment"),
     path("<uuid:matter_id>/permissions/", MatterPermissionView.as_view(), name="matter-permission"),
     path("<uuid:matter_id>/ethical-wall/", EthicalWallView.as_view(), name="matter-ethical-wall"),

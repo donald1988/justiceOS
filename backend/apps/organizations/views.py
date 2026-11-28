@@ -13,8 +13,18 @@ from .serializers import (
     MembershipSerializer,
     OrganizationCreateSerializer,
     OrganizationSerializer,
+    RoleSerializer,
+    TeamMemberCreateSerializer,
+    TeamMemberSerializer,
 )
-from .services import accept_invitation, create_organization, invite_member, set_direct_permission
+from .services import (
+    accept_invitation,
+    create_firm_member,
+    create_organization,
+    invite_member,
+    list_members,
+    set_direct_permission,
+)
 
 
 def _active_membership(request):
@@ -153,3 +163,58 @@ class DirectPermissionView(APIView):
             expires_at=serializer.validated_data.get("expires_at"),
         )
         return Response({"id": assignment.id, "effect": assignment.effect})
+
+
+class RoleListView(APIView):
+    """Roles available in the caller's active organization, for the team-member role picker."""
+
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+        membership = _active_membership(request)
+        if membership is None:
+            return Response({"detail": "No active organization."}, status=status.HTTP_403_FORBIDDEN)
+        roles = Role.objects.filter(organization=membership.organization).order_by("name")
+        return Response(RoleSerializer(roles, many=True).data)
+
+
+class TeamView(APIView):
+    """Lets a firm admin see and directly add lawyers under their own organization, instead
+    of requiring every new hire to self-register through the separate invite-accept flow."""
+
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+        membership = _active_membership(request)
+        if membership is None:
+            return Response({"detail": "No active organization."}, status=status.HTTP_403_FORBIDDEN)
+        members = list_members(organization=membership.organization)
+        return Response(TeamMemberSerializer(members, many=True).data)
+
+    def post(self, request):
+        serializer = TeamMemberCreateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        membership = _active_membership(request)
+        if membership is None or not has_permission(
+            membership=membership, permission_code="user.invite"
+        ):
+            return Response(
+                {"detail": "Team management access denied."}, status=status.HTTP_403_FORBIDDEN
+            )
+        role = Role.objects.filter(
+            id=serializer.validated_data["role_id"], organization=membership.organization
+        ).first()
+        if role is None:
+            return Response({"detail": "Role not found."}, status=status.HTTP_404_NOT_FOUND)
+        try:
+            new_membership, _raw_token = create_firm_member(
+                organization=membership.organization,
+                created_by=request.user,
+                email=serializer.validated_data["email"],
+                first_name=serializer.validated_data["first_name"],
+                last_name=serializer.validated_data["last_name"],
+                role=role,
+            )
+        except ValidationError as error:
+            return Response({"detail": error.messages}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(TeamMemberSerializer(new_membership).data, status=status.HTTP_201_CREATED)

@@ -43,7 +43,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   async function handleSignOut() {
     await apiRequest("/api/v1/auth/logout/", { method: "POST" });
     await queryClient.invalidateQueries({ queryKey: ["session"] });
-    router.push("/login");
+    router.push("/");
   }
 
   useEffect(() => {
@@ -58,7 +58,24 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     }
   }, [membershipsQuery.isSuccess, membershipsQuery.data, router, activateOrganization]);
 
-  if (sessionQuery.isLoading || membershipsQuery.isLoading || !membershipsQuery.data?.length) {
+  if (activateOrganization.isError) {
+    return (
+      <div className="loading-shell">
+        Could not activate your organization. Try reloading the page.
+      </div>
+    );
+  }
+
+  // Child pages (dashboard, matters, clients, documents...) query data scoped to whichever
+  // organization is active in the session. Rendering them before activateOrganization settles
+  // means their very first fetch races ahead of that session write and comes back empty —
+  // nothing re-queries them afterward, so the page looks stuck empty until a manual refresh.
+  if (
+    sessionQuery.isLoading ||
+    membershipsQuery.isLoading ||
+    !membershipsQuery.data?.length ||
+    !activateOrganization.isSuccess
+  ) {
     return <div className="loading-shell">Loading your workspace...</div>;
   }
 

@@ -10,10 +10,27 @@ from apps.matters.policies import bulk_matter_access, has_matter_access
 from apps.organizations.models import OrganizationMembership
 from apps.organizations.policies import has_permission
 
-from .models import Document, DocumentVersion
+from django.core.exceptions import ValidationError
+
+from apps.professionals.models import PracticeArea
+
+from .models import Document, DocumentTemplate, DocumentVersion
 from .policies import has_document_access
-from .serializers import DocumentSerializer, DocumentShareSerializer, DocumentUploadSerializer
-from .services import content_disposition_header, share_document_with_client, upload_document
+from .serializers import (
+    ApplyDocumentTemplateSerializer,
+    DocumentSerializer,
+    DocumentShareSerializer,
+    DocumentTemplateCreateSerializer,
+    DocumentTemplateSerializer,
+    DocumentUploadSerializer,
+)
+from .services import (
+    apply_document_template,
+    content_disposition_header,
+    create_document_template,
+    share_document_with_client,
+    upload_document,
+)
 from .storage import get_storage_provider
 
 
@@ -173,3 +190,86 @@ class DocumentShareView(APIView):
         return Response(
             {"id": share.id, "is_active": share.is_active}, status=status.HTTP_201_CREATED
         )
+
+
+class DocumentTemplateListCreateView(APIView):
+    """The firm's reusable template library — inspired by a public legal-forms catalog, but
+    owned by and scoped to this organization so it reflects the firm's own practice."""
+
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+        membership = _active_membership(request)
+        if membership is None:
+            return Response(
+                {"detail": "No active organization."}, status=status.HTTP_400_BAD_REQUEST
+            )
+        templates = DocumentTemplate.objects.filter(
+            organization=membership.organization
+        ).select_related("practice_area")
+        practice_area_id = request.query_params.get("practice_area")
+        if practice_area_id:
+            templates = templates.filter(practice_area_id=practice_area_id)
+        return Response(DocumentTemplateSerializer(templates, many=True).data)
+
+    def post(self, request):
+        membership = _active_membership(request)
+        if membership is None:
+            return Response(
+                {"detail": "No active organization."}, status=status.HTTP_400_BAD_REQUEST
+            )
+        if not has_permission(membership=membership, permission_code="document.upload"):
+            return Response({"detail": "Document access denied."}, status=status.HTTP_403_FORBIDDEN)
+        serializer = DocumentTemplateCreateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = dict(serializer.validated_data)
+        practice_area_id = data.pop("practice_area_id", None)
+        practice_area = (
+            PracticeArea.objects.filter(id=practice_area_id).first() if practice_area_id else None
+        )
+        template = create_document_template(
+            organization=membership.organization,
+            created_by=request.user,
+            practice_area=practice_area,
+            **data,
+        )
+        return Response(DocumentTemplateSerializer(template).data, status=status.HTTP_201_CREATED)
+
+
+class DocumentTemplateApplyView(APIView):
+    """Creates a real matter document from a template in one step."""
+
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request, template_id):
+        membership = _active_membership(request)
+        if membership is None:
+            return Response(
+                {"detail": "No active organization."}, status=status.HTTP_400_BAD_REQUEST
+            )
+        if not has_permission(membership=membership, permission_code="document.upload"):
+            return Response({"detail": "Document access denied."}, status=status.HTTP_403_FORBIDDEN)
+        template = DocumentTemplate.objects.filter(
+            id=template_id, organization=membership.organization
+        ).first()
+        if template is None:
+            return Response({"detail": "Template not found."}, status=status.HTTP_404_NOT_FOUND)
+        serializer = ApplyDocumentTemplateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        matter = (
+            Matter.objects.for_organization(membership.organization_id)
+            .filter(id=serializer.validated_data["matter_id"])
+            .first()
+        )
+        if matter is None or not has_matter_access(membership=membership, matter=matter):
+            return Response({"detail": "Matter not found."}, status=status.HTTP_404_NOT_FOUND)
+        try:
+            document = apply_document_template(
+                template=template,
+                matter=matter,
+                applied_by=request.user,
+                title=serializer.validated_data.get("title", ""),
+            )
+        except ValidationError as error:
+            return Response({"detail": error.messages}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(DocumentSerializer(document).data, status=status.HTTP_201_CREATED)

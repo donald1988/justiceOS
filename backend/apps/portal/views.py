@@ -8,6 +8,8 @@ from apps.documents.models import Document, DocumentVersion
 from apps.documents.policies import client_can_access_document
 from apps.documents.services import content_disposition_header
 from apps.documents.storage import get_storage_provider
+from apps.matters.serializers import MatterMessageCreateSerializer, MatterMessageSerializer
+from apps.matters.services import post_matter_message
 
 from .policies import has_portal_access
 from .selectors import portal_clients_for_user, portal_visible_matters
@@ -118,3 +120,36 @@ class PortalDocumentDownloadView(APIView):
         response = FileResponse(file_handle, content_type=version.content_type)
         response["Content-Disposition"] = content_disposition_header(version.original_filename)
         return response
+
+
+class PortalMatterMessageListView(APIView):
+    """A matter's private message thread, from the client's side — the secure,
+    relationship-scoped alternative to a public "ask a lawyer" forum post."""
+
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request, client_id, matter_id):
+        client = _accessible_client(request, client_id)
+        if client is None:
+            return Response({"detail": "Client not found."}, status=status.HTTP_404_NOT_FOUND)
+        matter = portal_visible_matters(client=client).filter(id=matter_id).first()
+        if matter is None:
+            return Response({"detail": "Matter not found."}, status=status.HTTP_404_NOT_FOUND)
+        return Response(MatterMessageSerializer(matter.messages.all(), many=True).data)
+
+    def post(self, request, client_id, matter_id):
+        client = _accessible_client(request, client_id)
+        if client is None:
+            return Response({"detail": "Client not found."}, status=status.HTTP_404_NOT_FOUND)
+        matter = portal_visible_matters(client=client).filter(id=matter_id).first()
+        if matter is None:
+            return Response({"detail": "Matter not found."}, status=status.HTTP_404_NOT_FOUND)
+        serializer = MatterMessageCreateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        message = post_matter_message(
+            matter=matter,
+            author=request.user,
+            author_is_client=True,
+            body=serializer.validated_data["body"],
+        )
+        return Response(MatterMessageSerializer(message).data, status=status.HTTP_201_CREATED)

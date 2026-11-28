@@ -62,8 +62,18 @@ class LegalProfessional(models.Model):
     years_of_experience = models.PositiveSmallIntegerField(null=True, blank=True)
     preferred_language = models.CharField(max_length=16, default="en")
     timezone = models.CharField(max_length=64, default="America/New_York")
-    default_jurisdiction = models.CharField(max_length=128, blank=True)
+    default_jurisdiction = models.ForeignKey(
+        "jurisdictions.Jurisdiction",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+    )
     onboarding_completed = models.BooleanField(default=False)
+    is_public_listed = models.BooleanField(
+        default=False, help_text="Opt-in: show this profile in the public lawyer directory."
+    )
+    public_location = models.CharField(max_length=128, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -148,3 +158,34 @@ class ProfessionalProfileHistory(models.Model):
 
     class Meta:
         ordering = ["-changed_at"]
+
+
+class DirectoryInquiry(models.Model):
+    """A prospective client's contact request from the public lawyer directory."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    legal_professional = models.ForeignKey(
+        LegalProfessional, on_delete=models.CASCADE, related_name="directory_inquiries"
+    )
+    organization = models.ForeignKey(
+        Organization, on_delete=models.CASCADE, related_name="directory_inquiries"
+    )
+    # Booking a consultation requires an account (anti-spam, real contact, future booking
+    # history); null=True only to tolerate any pre-existing anonymous rows from before this
+    # requirement existed.
+    requested_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="directory_inquiries_sent",
+    )
+    name = models.CharField(max_length=255)
+    email = models.EmailField()
+    phone = models.CharField(max_length=32, blank=True)
+    message = models.TextField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [models.Index(fields=["organization", "created_at"])]

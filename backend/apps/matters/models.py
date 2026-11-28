@@ -229,3 +229,23 @@ class EmergencyAccessRequest(models.Model):
 
     class Meta:
         indexes = [models.Index(fields=["matter", "status"])]
+
+
+class MatterMessage(models.Model):
+    """A private, matter-scoped question/answer between a client and the firm.
+
+    The secure, relationship-based analog of a public legal-Q&A forum: unlike a public
+    forum post, only the client's own portal access and the firm's matter-access rules
+    (ethical walls included) gate who can read or write a given thread.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    matter = models.ForeignKey(Matter, on_delete=models.CASCADE, related_name="messages")
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    author_is_client = models.BooleanField(default=False)
+    body = models.TextField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["created_at"]
+        indexes = [models.Index(fields=["matter", "created_at"])]

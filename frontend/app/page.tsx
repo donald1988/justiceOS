@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { ArrowRight, CalendarClock, Gavel, ShieldCheck, Sparkles, Users } from "lucide-react";
 
+import FindALawyerWidget from "./find-a-lawyer-widget";
+
 const FEATURES = [
   {
     icon: ShieldCheck,
@@ -37,6 +39,7 @@ export default function LandingPage() {
           <span>JusticeOS</span>
         </span>
         <nav className="landing-nav">
+          <Link href="/directory">Find a lawyer</Link>
           <Link href="/pricing">Pricing</Link>
           <Link href="/login">Sign in</Link>
           <Link className="new-button" href="/register">
@@ -61,6 +64,16 @@ export default function LandingPage() {
             I already have an account
           </Link>
         </div>
+      </section>
+
+      <section className="landing-section">
+        <p className="eyebrow">Looking for representation?</p>
+        <h2>Find a lawyer or firm near you.</h2>
+        <p className="subtle">
+          Search by state, category, or specialization — no account needed to browse. Create a
+          free account only when you are ready to request a consultation.
+        </p>
+        <FindALawyerWidget />
       </section>
 
       <section className="landing-section">

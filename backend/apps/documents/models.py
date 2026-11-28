@@ -7,6 +7,7 @@ from apps.clients.models import Client
 from apps.common.tenancy import TenantQuerySet
 from apps.matters.models import Matter
 from apps.organizations.models import Organization, OrganizationMembership
+from apps.professionals.models import PracticeArea
 
 
 class Document(models.Model):
@@ -129,3 +130,34 @@ class DocumentShare(models.Model):
 
     class Meta:
         indexes = [models.Index(fields=["document", "is_active"])]
+
+
+class DocumentTemplate(models.Model):
+    """A reusable, organization-owned draft a lawyer can turn into a real matter document
+    in one step, instead of starting from a blank page or a public generic form."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    organization = models.ForeignKey(
+        Organization, on_delete=models.CASCADE, related_name="document_templates"
+    )
+    practice_area = models.ForeignKey(
+        PracticeArea, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    title = models.CharField(max_length=255)
+    category = models.CharField(
+        max_length=32, choices=Document.Category.choices, default=Document.Category.OTHER
+    )
+    description = models.CharField(max_length=500, blank=True)
+    body_text = models.TextField()
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["title"]
+        indexes = [models.Index(fields=["organization", "practice_area"])]
+
+    def __str__(self) -> str:
+        return self.title

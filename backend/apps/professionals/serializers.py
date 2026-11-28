@@ -1,6 +1,9 @@
 from rest_framework import serializers
 
+from apps.jurisdictions.serializers import JurisdictionSerializer
+
 from .models import (
+    DirectoryInquiry,
     LegalProfessional,
     PracticeArea,
     ProfessionalCredential,
@@ -63,6 +66,7 @@ class LegalProfessionalSerializer(serializers.ModelSerializer):
     practice_areas = ProfessionalPracticeAreaSerializer(many=True, read_only=True)
     credentials = ProfessionalCredentialSerializer(many=True, read_only=True)
     preference = ProfessionalPreferenceSerializer(read_only=True)
+    default_jurisdiction = JurisdictionSerializer(read_only=True)
 
     class Meta:
         model = LegalProfessional
@@ -76,6 +80,8 @@ class LegalProfessionalSerializer(serializers.ModelSerializer):
             "timezone",
             "default_jurisdiction",
             "onboarding_completed",
+            "is_public_listed",
+            "public_location",
             "practice_areas",
             "credentials",
             "preference",
@@ -95,3 +101,68 @@ class ProfessionalTypeChangeSerializer(serializers.Serializer):
 class PracticeAreaSelectionSerializer(serializers.Serializer):
     practice_area_ids = serializers.ListField(child=serializers.UUIDField(), allow_empty=True)
     primary_id = serializers.UUIDField(required=False, allow_null=True)
+
+
+class ProfessionalProfileUpdateSerializer(serializers.Serializer):
+    display_title = serializers.CharField(max_length=128, required=False, allow_blank=True)
+    bio = serializers.CharField(required=False, allow_blank=True)
+    years_of_experience = serializers.IntegerField(required=False, allow_null=True, min_value=0)
+    public_location = serializers.CharField(max_length=128, required=False, allow_blank=True)
+    is_public_listed = serializers.BooleanField(required=False)
+    default_jurisdiction_id = serializers.UUIDField(required=False, allow_null=True)
+
+
+class PublicProfessionalSerializer(serializers.ModelSerializer):
+    organization_id = serializers.UUIDField(source="organization.id", read_only=True)
+    organization_name = serializers.CharField(source="organization.name", read_only=True)
+    professional_type_name = serializers.CharField(
+        source="professional_type.display_name", read_only=True
+    )
+    professional_type_code = serializers.CharField(
+        source="professional_type.code", read_only=True
+    )
+    jurisdiction_name = serializers.CharField(
+        source="default_jurisdiction.display_name", default=None, read_only=True
+    )
+    jurisdiction_code = serializers.CharField(
+        source="default_jurisdiction.code", default=None, read_only=True
+    )
+    practice_areas = serializers.SerializerMethodField()
+
+    class Meta:
+        model = LegalProfessional
+        fields = (
+            "id",
+            "organization_id",
+            "organization_name",
+            "professional_type_name",
+            "professional_type_code",
+            "jurisdiction_name",
+            "jurisdiction_code",
+            "display_title",
+            "bio",
+            "years_of_experience",
+            "public_location",
+            "practice_areas",
+        )
+
+    def get_practice_areas(self, profile: LegalProfessional) -> list[str]:
+        return [link.practice_area.display_name for link in profile.practice_areas.all()]
+
+
+class DirectoryInquiryCreateSerializer(serializers.Serializer):
+    name = serializers.CharField(max_length=255)
+    phone = serializers.CharField(max_length=32, required=False, allow_blank=True)
+    message = serializers.CharField(max_length=4000)
+
+
+class DirectoryInquirySerializer(serializers.ModelSerializer):
+    professional_name = serializers.SerializerMethodField()
+
+    class Meta:
+        model = DirectoryInquiry
+        fields = ("id", "professional_name", "name", "email", "phone", "message", "created_at")
+
+    def get_professional_name(self, inquiry: DirectoryInquiry) -> str:
+        user = inquiry.legal_professional.user
+        return f"{user.first_name} {user.last_name}".strip() or user.email

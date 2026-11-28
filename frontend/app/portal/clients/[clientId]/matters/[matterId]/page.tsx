@@ -6,6 +6,7 @@ import { Download, FileText } from "lucide-react";
 
 import { apiRequest } from "@/lib/api-client";
 import type { PortalDocument, PortalMatter } from "@/lib/types";
+import MessagesPanel from "@/components/messages-panel";
 
 export default function PortalMatterDetailPage() {
   const params = useParams<{ clientId: string; matterId: string }>();
@@ -76,6 +77,13 @@ export default function PortalMatterDetailPage() {
           ))}
         </div>
       </section>
+
+      <MessagesPanel
+        apiPath={`/api/v1/client-portal/clients/${params.clientId}/matters/${params.matterId}/messages/`}
+        placeholder="Ask your lawyer a question about this matter..."
+        queryKey={["portal-matter-messages", params.clientId, params.matterId]}
+        viewerIsClient
+      />
     </>
   );
 }

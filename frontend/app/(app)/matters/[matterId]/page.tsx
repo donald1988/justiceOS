@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 
 import { apiRequest } from "@/lib/api-client";
 import type { Matter, MatterDocument } from "@/lib/types";
+import MessagesPanel from "@/components/messages-panel";
 
 import AIPanel from "./ai-panel";
 import CourtPrepPanel from "./court-prep-panel";
@@ -64,7 +65,13 @@ export default function MatterDetailPage() {
         <DeadlinesPanel matterId={params.matterId} />
       </section>
 
-      <section className="lower-grid">
+      <section className="dashboard-grid lower-grid">
+        <MessagesPanel
+          apiPath={`/api/v1/matters/${params.matterId}/messages/`}
+          placeholder="Message the client about this matter..."
+          queryKey={["matter-messages", params.matterId]}
+          viewerIsClient={false}
+        />
         <CourtPrepPanel matterId={params.matterId} />
       </section>
     </>

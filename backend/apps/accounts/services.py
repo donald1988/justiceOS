@@ -13,7 +13,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from apps.audit.services import record_audit_event
-from apps.common.services import record_outbox_event
+from apps.common.services import dispatch_email, record_outbox_event
 
 from .models import (
     EmailVerificationToken,
@@ -25,7 +25,6 @@ from .models import (
     UserProfile,
     UserSession,
 )
-from .tasks import send_email_task
 
 
 def _hash_token(token: str) -> str:
@@ -96,7 +95,7 @@ def register_user(
         payload={"user_id": str(user.id)},
     )
     transaction.on_commit(
-        lambda: send_email_task.delay(
+        lambda: dispatch_email(
             recipient=user.email,
             subject="Verify your JusticeOS email",
             body=f"Use this verification token: {raw_token}",
@@ -144,7 +143,7 @@ def create_password_reset(*, email: str) -> str | None:
         resource_id=user.id,
         actor_id=user.id,
     )
-    send_email_task.delay(
+    dispatch_email(
         recipient=user.email,
         subject="Reset your JusticeOS password",
         body=f"Use this password reset token: {raw_token}",

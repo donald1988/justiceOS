@@ -9,7 +9,7 @@ from django.utils import timezone
 from django.utils.text import slugify
 
 from apps.audit.services import record_audit_event
-from apps.common.services import record_outbox_event
+from apps.common.services import dispatch_email, record_outbox_event
 
 from .models import (
     Organization,
@@ -20,6 +20,17 @@ from .models import (
     RolePermission,
     UserPermission,
 )
+
+ATTORNEY_PERMISSIONS = {
+    "client.view": "View organization clients.",
+    "client.create": "Create organization clients.",
+    "client.portal_invite": "Invite clients to the client portal.",
+    "matter.create": "Create matters.",
+    "document.upload": "Upload documents to matters.",
+    "document.share": "Share documents with clients.",
+    "ai.query": "Ask AI questions about matter content.",
+    "court_prep.manage": "Manage court events, preparation checklists, and deadlines.",
+}
 
 FIRM_OWNER_PERMISSIONS = {
     "organization.manage": "Manage organization settings.",
@@ -93,6 +104,21 @@ def create_organization(
         user=owner,
         role=owner_role,
     )
+    if organization_type != Organization.OrganizationType.INDIVIDUAL:
+        # Gives firm owners a role to assign new hires to immediately, with case-work access
+        # but none of the organization-administration permissions reserved for firm_owner.
+        attorney_role = Role.objects.create(
+            organization=organization,
+            key="attorney",
+            name="Attorney",
+            description="Case work access: clients, matters, documents, AI, and court prep.",
+            is_system=True,
+        )
+        for code, description in ATTORNEY_PERMISSIONS.items():
+            permission, _ = Permission.objects.get_or_create(
+                code=code, defaults={"description": description}
+            )
+            RolePermission.objects.get_or_create(role=attorney_role, permission=permission)
     from apps.billing.services import start_default_subscription
 
     start_default_subscription(organization=organization)
@@ -191,3 +217,75 @@ def set_direct_permission(
         defaults={"effect": effect, "expires_at": expires_at},
     )
     return direct_permission
+
+
+def list_members(*, organization: Organization) -> list[OrganizationMembership]:
+    return list(
+        OrganizationMembership.objects.select_related("user", "role")
+        .filter(organization=organization, is_active=True)
+        .order_by("joined_at")
+    )
+
+
+@transaction.atomic
+def create_firm_member(
+    *, organization: Organization, created_by, email: str, first_name: str, last_name: str, role: Role
+):
+    """Directly creates a lawyer's account under the firm, rather than requiring a
+    self-service invite-accept round trip: the firm admin picks the name, email, and role,
+    and the account is immediately active. The new member sets their own password via the
+    same reset-token flow used for "forgot password".
+    """
+    from apps.accounts.models import PasswordResetToken, User, UserProfile
+
+    if role.organization_id != organization.id:
+        raise ValidationError("Role does not belong to this organization.")
+    if User.objects.filter(email__iexact=email).exists():
+        raise ValidationError("A user with this email already exists.")
+
+    from apps.billing.services import enforce_seat_limit
+
+    enforce_seat_limit(organization=organization)
+
+    user = User.objects.create_user(
+        email=email, password=secrets.token_urlsafe(18), first_name=first_name, last_name=last_name
+    )
+    UserProfile.objects.create(user=user, display_name=f"{first_name} {last_name}".strip())
+    user.is_email_verified = True
+    user.save(update_fields=["is_email_verified"])
+    membership = OrganizationMembership.objects.create(
+        organization=organization, user=user, role=role
+    )
+
+    raw_token = secrets.token_urlsafe(32)
+    PasswordResetToken.objects.create(
+        user=user,
+        token_hash=hashlib.sha256(raw_token.encode()).hexdigest(),
+        expires_at=timezone.now() + timedelta(hours=72),
+    )
+    transaction.on_commit(
+        lambda: dispatch_email(
+            recipient=user.email,
+            subject=f"You've been added to {organization.name} on JusticeOS",
+            body=(
+                f"{created_by.email} added you to {organization.name} as {role.name}. "
+                f"Set your password using this token: {raw_token}"
+            ),
+        )
+    )
+    record_audit_event(
+        action="organization.member_created",
+        resource_type="user",
+        resource_id=user.id,
+        organization_id=organization.id,
+        actor_id=created_by.id,
+    )
+    record_outbox_event(
+        event_type="organization.member_created",
+        resource_type="user",
+        resource_id=user.id,
+        organization_id=organization.id,
+        actor_id=created_by.id,
+        payload={"email": user.email},
+    )
+    return membership, raw_token

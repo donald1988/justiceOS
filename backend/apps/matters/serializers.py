@@ -1,6 +1,13 @@
 from rest_framework import serializers
 
-from .models import EmergencyAccessRequest, EthicalWall, Matter, MatterAssignment, MatterPermission
+from .models import (
+    EmergencyAccessRequest,
+    EthicalWall,
+    Matter,
+    MatterAssignment,
+    MatterMessage,
+    MatterPermission,
+)
 
 
 class MatterSerializer(serializers.ModelSerializer):
@@ -85,3 +92,23 @@ class EthicalWallReadSerializer(serializers.ModelSerializer):
     class Meta:
         model = EthicalWall
         fields = ("id", "matter", "reason", "is_active", "created_at")
+
+
+class MatterMessageSerializer(serializers.ModelSerializer):
+    """Deliberately exposes only a display name, never the author's email or internal id —
+    safe to reuse as-is for both the firm-side and client-portal endpoints."""
+
+    author_name = serializers.SerializerMethodField()
+
+    class Meta:
+        model = MatterMessage
+        fields = ("id", "author_name", "author_is_client", "body", "created_at")
+        read_only_fields = fields
+
+    def get_author_name(self, message: MatterMessage) -> str:
+        user = message.author
+        return f"{user.first_name} {user.last_name}".strip() or user.email
+
+
+class MatterMessageCreateSerializer(serializers.Serializer):
+    body = serializers.CharField(max_length=8000, trim_whitespace=True)
