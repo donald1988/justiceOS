@@ -24,6 +24,7 @@ from .serializers import (
     PublicProfessionalSerializer,
 )
 from .services import (
+    accept_directory_inquiry,
     create_directory_inquiry,
     create_legal_professional,
     set_practice_areas,
@@ -274,3 +275,28 @@ class DirectoryInquiryListView(APIView):
             organization=membership.organization
         ).select_related("legal_professional__user")
         return Response(DirectoryInquirySerializer(inquiries, many=True).data)
+
+
+class DirectoryInquiryAcceptView(APIView):
+    """Firm action: turns a directory inquiry into a real client with immediate portal
+    access, rather than a separate client-record-then-invite round trip."""
+
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request, inquiry_id):
+        membership = _active_membership(request)
+        if membership is None or not has_permission(
+            membership=membership, permission_code="client.create"
+        ):
+            return Response({"detail": "Client access denied."}, status=status.HTTP_403_FORBIDDEN)
+        inquiry = DirectoryInquiry.objects.filter(
+            id=inquiry_id, organization=membership.organization
+        ).first()
+        if inquiry is None:
+            return Response({"detail": "Inquiry not found."}, status=status.HTTP_404_NOT_FOUND)
+        try:
+            accept_directory_inquiry(inquiry=inquiry, accepted_by=request.user)
+        except ValidationError as error:
+            return Response({"detail": error.messages}, status=status.HTTP_400_BAD_REQUEST)
+        inquiry.refresh_from_db()
+        return Response(DirectoryInquirySerializer(inquiry).data)

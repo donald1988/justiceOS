@@ -1,6 +1,7 @@
 from django.urls import path
 
 from .views import (
+    DirectoryInquiryAcceptView,
     DirectoryInquiryCreateView,
     DirectoryInquiryListView,
     MyPracticeAreasView,
@@ -32,4 +33,9 @@ urlpatterns = [
         name="professional-directory-inquiry-create",
     ),
     path("directory/inquiries/", DirectoryInquiryListView.as_view(), name="directory-inquiry-list"),
+    path(
+        "directory/inquiries/<uuid:inquiry_id>/accept/",
+        DirectoryInquiryAcceptView.as_view(),
+        name="directory-inquiry-accept",
+    ),
 ]

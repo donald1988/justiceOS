@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, Eye, EyeOff, Lock, LogIn, Mail } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -11,6 +11,7 @@ import { useEffect, useState } from "react";
 
 import { apiRequest, ApiError } from "@/lib/api-client";
 import type { Membership } from "@/lib/types";
+import AuthBrandPanel from "@/components/auth-brand-panel";
 
 const loginSchema = z.object({
   email: z.string().email("Enter a valid email address."),
@@ -23,6 +24,7 @@ export default function LoginPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const [formError, setFormError] = useState<string | null>(null);
+  const [showPassword, setShowPassword] = useState(false);
   // Starts false (matching SSR output) so the submit button stays disabled until this
   // component has hydrated. Otherwise a click or Enter press that lands before React
   // attaches onSubmit falls through to a native HTML form submission, which reloads the
@@ -51,43 +53,72 @@ export default function LoginPage() {
   });
 
   return (
-    <main className="auth-shell">
-      <div className="auth-card-wrap">
-        <Link className="secondary-link auth-back-home" href="/">
-          <ArrowLeft size={14} aria-hidden="true" /> Back to home
-        </Link>
-        <form className="auth-card" onSubmit={onSubmit} noValidate>
-          <h1>JusticeOS</h1>
+    <main className="auth-split">
+      <AuthBrandPanel
+        copy="Sign back in to pick up right where you left off — matters, clients, and deadlines, all in one place."
+        heading="The workspace that remembers how you practice law."
+      />
+
+      <div className="auth-form-panel">
+        <div className="auth-form-inner">
+          <Link className="secondary-link auth-back-home" href="/">
+            <ArrowLeft size={14} aria-hidden="true" /> Back to home
+          </Link>
+
+          <h1>Welcome back</h1>
           <p className="subtle">Sign in to your workspace.</p>
 
-        <label className="field-label" htmlFor="email">
-          Email
-        </label>
-        <input className="text-input" id="email" type="email" autoComplete="email" {...register("email")} />
-        {errors.email && <p className="field-error">{errors.email.message}</p>}
+          <form onSubmit={onSubmit} noValidate>
+            <label className="field-label" htmlFor="email">
+              Email
+            </label>
+            <div className="input-group">
+              <Mail className="input-icon" size={16} aria-hidden="true" />
+              <input
+                autoComplete="email"
+                className="text-input has-icon"
+                id="email"
+                type="email"
+                {...register("email")}
+              />
+            </div>
+            {errors.email && <p className="field-error">{errors.email.message}</p>}
 
-        <label className="field-label" htmlFor="password">
-          Password
-        </label>
-        <input
-          className="text-input"
-          id="password"
-          type="password"
-          autoComplete="current-password"
-          {...register("password")}
-        />
-        {errors.password && <p className="field-error">{errors.password.message}</p>}
+            <label className="field-label" htmlFor="password">
+              Password
+            </label>
+            <div className="input-group">
+              <Lock className="input-icon" size={16} aria-hidden="true" />
+              <input
+                autoComplete="current-password"
+                className="text-input has-icon has-toggle"
+                id="password"
+                type={showPassword ? "text" : "password"}
+                {...register("password")}
+              />
+              <button
+                aria-label={showPassword ? "Hide password" : "Show password"}
+                className="input-toggle"
+                onClick={() => setShowPassword((value) => !value)}
+                tabIndex={-1}
+                type="button"
+              >
+                {showPassword ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}
+              </button>
+            </div>
+            {errors.password && <p className="field-error">{errors.password.message}</p>}
 
-        {formError && <p className="field-error">{formError}</p>}
+            {formError && <p className="field-error">{formError}</p>}
 
-        <button className="new-button auth-submit" disabled={isSubmitting || !isHydrated} type="submit">
-          {isSubmitting ? "Signing in..." : "Sign in"}
-        </button>
+            <button className="new-button auth-submit" disabled={isSubmitting || !isHydrated} type="submit">
+              <LogIn size={16} aria-hidden="true" /> {isSubmitting ? "Signing in..." : "Sign in"}
+            </button>
+          </form>
 
-        <p className="auth-footer">
+          <p className="auth-footer">
             New to JusticeOS? <Link href="/register">Create account</Link>
           </p>
-        </form>
+        </div>
       </div>
     </main>
   );

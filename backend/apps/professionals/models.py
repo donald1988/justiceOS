@@ -184,6 +184,11 @@ class DirectoryInquiry(models.Model):
     email = models.EmailField()
     phone = models.CharField(max_length=32, blank=True)
     message = models.TextField()
+    # Set once the firm accepts the inquiry: a real Client record with portal access
+    # granted to `requested_by`, no separate invite-accept round trip needed.
+    client = models.ForeignKey(
+        "clients.Client", on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

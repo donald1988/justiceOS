@@ -182,3 +182,43 @@ def create_directory_inquiry(
         ),
     )
     return inquiry
+
+
+@transaction.atomic
+def accept_directory_inquiry(*, inquiry: DirectoryInquiry, accepted_by):
+    """Turns a directory inquiry into a real client in one step: creates the Client record
+    and grants portal access directly to the account the prospect already created when
+    they booked the consultation — no separate invite-and-accept round trip."""
+    from apps.clients.services import create_client, grant_portal_access
+
+    if inquiry.client_id:
+        raise ValidationError("This inquiry has already been accepted.")
+    if inquiry.requested_by is None:
+        raise ValidationError("This inquiry has no linked account to grant portal access to.")
+
+    client = create_client(
+        organization=inquiry.organization,
+        created_by=accepted_by,
+        display_name=inquiry.name,
+        primary_email=inquiry.requested_by.email,
+        primary_phone=inquiry.phone,
+    )
+    grant_portal_access(client=client, user=inquiry.requested_by, granted_by=accepted_by)
+    inquiry.client = client
+    inquiry.save(update_fields=["client"])
+    record_audit_event(
+        action="professional.directory_inquiry_accepted",
+        resource_type="directory_inquiry",
+        resource_id=inquiry.id,
+        organization_id=inquiry.organization_id,
+        actor_id=accepted_by.id,
+    )
+    dispatch_email(
+        recipient=inquiry.requested_by.email,
+        subject=f"{inquiry.organization.name} added you as a client on JusticeOS",
+        body=(
+            f"{inquiry.organization.name} has accepted your consultation request and added "
+            "you as a client. Sign in to the client portal to see anything they share with you."
+        ),
+    )
+    return client

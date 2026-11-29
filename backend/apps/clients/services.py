@@ -77,6 +77,27 @@ def invite_client_portal_access(*, client: Client, invited_by, email: str) -> st
 
 
 @transaction.atomic
+def grant_portal_access(*, client: Client, user, granted_by) -> ClientPortalAccess:
+    access, _ = ClientPortalAccess.objects.update_or_create(
+        client=client,
+        user=user,
+        defaults={
+            "organization": client.organization,
+            "is_active": True,
+            "accepted_at": timezone.now(),
+        },
+    )
+    record_audit_event(
+        action="client.portal_access_granted",
+        resource_type="client_portal_access",
+        resource_id=access.id,
+        organization_id=client.organization_id,
+        actor_id=granted_by.id,
+    )
+    return access
+
+
+@transaction.atomic
 def accept_client_portal_invitation(*, user, token: str) -> ClientPortalAccess:
     invitation = (
         ClientPortalInvitation.objects.select_for_update()
@@ -90,22 +111,7 @@ def accept_client_portal_invitation(*, user, token: str) -> ClientPortalAccess:
     )
     if invitation is None or invitation.email.lower() != user.email.lower():
         raise ValidationError("Invitation is invalid, expired, or not addressed to this user.")
-    access, _ = ClientPortalAccess.objects.update_or_create(
-        client=invitation.client,
-        user=user,
-        defaults={
-            "organization": invitation.organization,
-            "is_active": True,
-            "accepted_at": timezone.now(),
-        },
-    )
+    access = grant_portal_access(client=invitation.client, user=user, granted_by=user)
     invitation.accepted_at = timezone.now()
     invitation.save(update_fields=["accepted_at"])
-    record_audit_event(
-        action="client.portal_access_granted",
-        resource_type="client_portal_access",
-        resource_id=access.id,
-        organization_id=invitation.organization_id,
-        actor_id=user.id,
-    )
     return access

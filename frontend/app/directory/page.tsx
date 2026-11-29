@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Suspense, useState } from "react";
-import { MapPin } from "lucide-react";
+import { Eye, EyeOff, Lock, LogIn, Mail, MapPin, UserPlus, UserRound } from "lucide-react";
 
 import { apiRequest, ApiError, formatApiErrorDetail } from "@/lib/api-client";
 import { useSession } from "@/lib/session";
@@ -19,6 +19,7 @@ function InlineAuthForm({ onAuthenticated }: { onAuthenticated: () => void }) {
   const [lastName, setLastName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -53,16 +54,16 @@ function InlineAuthForm({ onAuthenticated }: { onAuthenticated: () => void }) {
         Create a free account to request a consultation — it takes a moment, and lets you
         track your requests.
       </p>
-      <div className="row-actions" style={{ marginBottom: 10 }}>
+      <div className="auth-tabs">
         <button
-          className={mode === "signup" ? "small-button primary" : "small-button"}
+          className={mode === "signup" ? "auth-tab active" : "auth-tab"}
           onClick={() => setMode("signup")}
           type="button"
         >
           Create account
         </button>
         <button
-          className={mode === "signin" ? "small-button primary" : "small-button"}
+          className={mode === "signin" ? "auth-tab active" : "auth-tab"}
           onClick={() => setMode("signin")}
           type="button"
         >
@@ -72,41 +73,63 @@ function InlineAuthForm({ onAuthenticated }: { onAuthenticated: () => void }) {
       <form className="simple-form" onSubmit={handleSubmit} style={{ padding: 0 }}>
         {mode === "signup" && (
           <div className="field-row">
-            <input
-              className="text-input"
-              onChange={(event) => setFirstName(event.target.value)}
-              placeholder="First name"
-              required
-              value={firstName}
-            />
-            <input
-              className="text-input"
-              onChange={(event) => setLastName(event.target.value)}
-              placeholder="Last name"
-              required
-              value={lastName}
-            />
+            <div className="input-group">
+              <UserRound className="input-icon" size={16} aria-hidden="true" />
+              <input
+                className="text-input has-icon"
+                onChange={(event) => setFirstName(event.target.value)}
+                placeholder="First name"
+                required
+                value={firstName}
+              />
+            </div>
+            <div className="input-group">
+              <UserRound className="input-icon" size={16} aria-hidden="true" />
+              <input
+                className="text-input has-icon"
+                onChange={(event) => setLastName(event.target.value)}
+                placeholder="Last name"
+                required
+                value={lastName}
+              />
+            </div>
           </div>
         )}
-        <input
-          className="text-input"
-          onChange={(event) => setEmail(event.target.value)}
-          placeholder="Email"
-          required
-          type="email"
-          value={email}
-        />
-        <input
-          className="text-input"
-          minLength={mode === "signup" ? 12 : undefined}
-          onChange={(event) => setPassword(event.target.value)}
-          placeholder={mode === "signup" ? "Password (12+ characters)" : "Password"}
-          required
-          type="password"
-          value={password}
-        />
+        <div className="input-group">
+          <Mail className="input-icon" size={16} aria-hidden="true" />
+          <input
+            className="text-input has-icon"
+            onChange={(event) => setEmail(event.target.value)}
+            placeholder="Email"
+            required
+            type="email"
+            value={email}
+          />
+        </div>
+        <div className="input-group">
+          <Lock className="input-icon" size={16} aria-hidden="true" />
+          <input
+            className="text-input has-icon has-toggle"
+            minLength={mode === "signup" ? 12 : undefined}
+            onChange={(event) => setPassword(event.target.value)}
+            placeholder={mode === "signup" ? "Password (12+ characters)" : "Password"}
+            required
+            type={showPassword ? "text" : "password"}
+            value={password}
+          />
+          <button
+            aria-label={showPassword ? "Hide password" : "Show password"}
+            className="input-toggle"
+            onClick={() => setShowPassword((value) => !value)}
+            tabIndex={-1}
+            type="button"
+          >
+            {showPassword ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}
+          </button>
+        </div>
         {error && <p className="field-error">{error}</p>}
         <button className="small-button primary" disabled={isSubmitting} type="submit">
+          {mode === "signup" ? <UserPlus size={14} aria-hidden="true" /> : <LogIn size={14} aria-hidden="true" />}{" "}
           {isSubmitting ? "Please wait..." : mode === "signup" ? "Create account & continue" : "Sign in & continue"}
         </button>
       </form>

@@ -158,11 +158,29 @@ class DirectoryInquiryCreateSerializer(serializers.Serializer):
 
 class DirectoryInquirySerializer(serializers.ModelSerializer):
     professional_name = serializers.SerializerMethodField()
+    is_accepted = serializers.SerializerMethodField()
+    can_accept = serializers.SerializerMethodField()
 
     class Meta:
         model = DirectoryInquiry
-        fields = ("id", "professional_name", "name", "email", "phone", "message", "created_at")
+        fields = (
+            "id",
+            "professional_name",
+            "name",
+            "email",
+            "phone",
+            "message",
+            "created_at",
+            "is_accepted",
+            "can_accept",
+        )
 
     def get_professional_name(self, inquiry: DirectoryInquiry) -> str:
         user = inquiry.legal_professional.user
         return f"{user.first_name} {user.last_name}".strip() or user.email
+
+    def get_is_accepted(self, inquiry: DirectoryInquiry) -> bool:
+        return inquiry.client_id is not None
+
+    def get_can_accept(self, inquiry: DirectoryInquiry) -> bool:
+        return inquiry.client_id is None and inquiry.requested_by_id is not None

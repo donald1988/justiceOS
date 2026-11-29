@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { UserPlus } from "lucide-react";
+import { UserCheck, UserPlus } from "lucide-react";
 
 import { apiRequest, ApiError, formatApiErrorDetail } from "@/lib/api-client";
 import { useCancelSubscription, useCreateTeamMember, useSubscribeToPlan } from "@/lib/mutations";
@@ -21,6 +21,8 @@ export default function SettingsPage() {
   const queryClient = useQueryClient();
   const [billingError, setBillingError] = useState<string | null>(null);
   const [teamError, setTeamError] = useState<string | null>(null);
+  const [inquiryError, setInquiryError] = useState<string | null>(null);
+  const [acceptingInquiryId, setAcceptingInquiryId] = useState<string | null>(null);
   const [newMemberFirstName, setNewMemberFirstName] = useState("");
   const [newMemberLastName, setNewMemberLastName] = useState("");
   const [newMemberEmail, setNewMemberEmail] = useState("");
@@ -84,6 +86,25 @@ export default function SettingsPage() {
       setIsSavingListing(false);
     }
   }
+
+  async function handleAcceptInquiry(inquiryId: string) {
+    setInquiryError(null);
+    setAcceptingInquiryId(inquiryId);
+    try {
+      await apiRequest(`/api/v1/professionals/directory/inquiries/${inquiryId}/accept/`, {
+        method: "POST",
+      });
+      await queryClient.invalidateQueries({ queryKey: ["directory-inquiries"] });
+      await queryClient.invalidateQueries({ queryKey: ["clients"] });
+    } catch (error) {
+      setInquiryError(
+        error instanceof ApiError ? formatApiErrorDetail(error.detail) : "Could not accept inquiry."
+      );
+    } finally {
+      setAcceptingInquiryId(null);
+    }
+  }
+
   const plansQuery = useQuery({
     queryKey: ["billing-plans"],
     queryFn: () => apiRequest<SubscriptionPlan[]>("/api/v1/billing/plans/"),
@@ -272,6 +293,7 @@ export default function SettingsPage() {
           <div className="panel-heading">
             <h2>Directory inquiries</h2>
           </div>
+          {inquiryError && <p className="field-error" style={{ padding: "0 24px" }}>{inquiryError}</p>}
           <div className="matter-list">
             {inquiriesQuery.data.map((inquiry) => (
               <article className="matter-row" key={inquiry.id} style={{ gridTemplateColumns: "minmax(0,1fr) auto" }}>
@@ -281,7 +303,22 @@ export default function SettingsPage() {
                   </strong>
                   <span>{inquiry.message}</span>
                 </div>
-                <span className="due">{new Date(inquiry.created_at).toLocaleDateString()}</span>
+                <span className="due" style={{ gap: 10 }}>
+                  {new Date(inquiry.created_at).toLocaleDateString()}
+                  {inquiry.is_accepted ? (
+                    <span className="status-pill confirmed">Client</span>
+                  ) : inquiry.can_accept ? (
+                    <button
+                      className="small-button primary"
+                      disabled={acceptingInquiryId === inquiry.id}
+                      onClick={() => handleAcceptInquiry(inquiry.id)}
+                      type="button"
+                    >
+                      <UserCheck size={14} aria-hidden="true" />{" "}
+                      {acceptingInquiryId === inquiry.id ? "Accepting..." : "Accept as client"}
+                    </button>
+                  ) : null}
+                </span>
               </article>
             ))}
           </div>

@@ -258,6 +258,8 @@ export type DirectoryInquiry = {
   phone: string;
   message: string;
   created_at: string;
+  is_accepted: boolean;
+  can_accept: boolean;
 };
 
 export type OrganizationRole = {
