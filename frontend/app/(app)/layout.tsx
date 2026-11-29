@@ -10,6 +10,7 @@ import {
   FileText,
   FolderKanban,
   LayoutDashboard,
+  ListChecks,
   LogOut,
   Settings,
   UsersRound,
@@ -18,12 +19,17 @@ import {
 import { apiRequest } from "@/lib/api-client";
 import { useActivateOrganization } from "@/lib/mutations";
 import { useMemberships, useSession } from "@/lib/session";
+import { useProfileLanguageSync } from "@/lib/reference";
+import { LanguageSwitcher } from "@/components/region-fields";
+import { useI18n, type MessageKey } from "@/lib/i18n";
 
-const navigation = [
-  { label: "Overview", href: "/dashboard", icon: LayoutDashboard },
-  { label: "Matters", href: "/matters", icon: FolderKanban },
-  { label: "Clients", href: "/clients", icon: UsersRound },
-  { label: "Documents", href: "/documents", icon: FileText },
+const navigation: { label: MessageKey; href: string; icon: typeof LayoutDashboard }[] = [
+  { label: "nav.overview", href: "/dashboard", icon: LayoutDashboard },
+  { label: "nav.tasks", href: "/tasks", icon: ListChecks },
+  { label: "nav.schedule", href: "/schedule", icon: CalendarDays },
+  { label: "nav.matters", href: "/matters", icon: FolderKanban },
+  { label: "nav.clients", href: "/clients", icon: UsersRound },
+  { label: "nav.documents", href: "/documents", icon: FileText },
 ];
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
@@ -33,6 +39,8 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   const sessionQuery = useSession();
   const isAuthenticated = sessionQuery.isSuccess;
   const membershipsQuery = useMemberships(isAuthenticated);
+  useProfileLanguageSync(sessionQuery.data?.profile);
+  const { t } = useI18n();
   const activateOrganization = useActivateOrganization();
   const activatedRef = useRef(false);
 
@@ -101,7 +109,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           {navigation.map(({ label, href, icon: Icon }) => (
             <Link className={pathname?.startsWith(href) ? "nav-item active" : "nav-item"} href={href} key={label}>
               <Icon size={18} aria-hidden="true" />
-              {label}
+              {t(label)}
             </Link>
           ))}
         </nav>
@@ -133,6 +141,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
             <CalendarDays size={18} aria-hidden="true" />
             <span>{organization.name}</span>
           </div>
+          <LanguageSwitcher persist />
         </header>
         <div className="content">{children}</div>
       </section>

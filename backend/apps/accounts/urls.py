@@ -9,6 +9,7 @@ from .views import (
     MFAEnrollmentView,
     PasswordResetConfirmView,
     PasswordResetRequestView,
+    ProfileView,
     RegisterView,
     SessionView,
 )
@@ -16,6 +17,7 @@ from .views import (
 urlpatterns = [
     path("csrf/", CsrfBootstrapView.as_view(), name="csrf-bootstrap"),
     path("session/", SessionView.as_view(), name="session"),
+    path("profile/", ProfileView.as_view(), name="profile"),
     path("register/", RegisterView.as_view(), name="register"),
     path("login/", LoginView.as_view(), name="login"),
     path("logout/", LogoutView.as_view(), name="logout"),

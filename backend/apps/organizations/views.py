@@ -3,6 +3,8 @@ from rest_framework import permissions, status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.jurisdictions.services import CountryNotAvailableError
+
 from .models import OrganizationMembership, Permission, Role
 from .policies import has_permission
 from .serializers import (
@@ -42,8 +44,12 @@ class MyMembershipsView(APIView):
     permission_classes = [permissions.IsAuthenticated]
 
     def get(self, request):
-        memberships = OrganizationMembership.objects.select_related("organization", "role").filter(
-            user=request.user, is_active=True, organization__is_active=True
+        memberships = (
+            OrganizationMembership.objects.select_related(
+                "organization", "organization__country", "role"
+            )
+            .prefetch_related("organization__working_languages")
+            .filter(user=request.user, is_active=True, organization__is_active=True)
         )
         return Response(MembershipSerializer(memberships, many=True).data)
 
@@ -54,7 +60,19 @@ class OrganizationCreateView(APIView):
     def post(self, request):
         serializer = OrganizationCreateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        result = create_organization(owner=request.user, **serializer.validated_data)
+        try:
+            result = create_organization(owner=request.user, **serializer.validated_data)
+        except CountryNotAvailableError as error:
+            return Response(
+                {
+                    "detail": error.messages[0],
+                    "code": "country_not_available",
+                    "country": error.country.code,
+                },
+                status=status.HTTP_409_CONFLICT,
+            )
+        except ValidationError as error:
+            return Response({"detail": error.messages}, status=status.HTTP_400_BAD_REQUEST)
         request.session["active_organization_id"] = str(result.organization.id)
         request.session["active_membership_id"] = str(result.membership.id)
         return Response(

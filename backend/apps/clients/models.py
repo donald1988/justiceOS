@@ -17,6 +17,21 @@ class Client(models.Model):
     display_name = models.CharField(max_length=255)
     primary_email = models.EmailField(blank=True)
     primary_phone = models.CharField(max_length=32, blank=True)
+    country = models.ForeignKey(
+        "jurisdictions.Country",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="clients",
+    )
+    preferred_language = models.ForeignKey(
+        "jurisdictions.Language",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="clients",
+        help_text="Language for client communications and portal.",
+    )
     status = models.CharField(max_length=16, choices=Status.choices, default=Status.ACTIVE)
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="clients_created"

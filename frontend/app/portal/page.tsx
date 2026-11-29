@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ChevronRight, Building2 } from "lucide-react";
 
 import { apiRequest } from "@/lib/api-client";
+import MyConsultations from "@/components/my-consultations";
 import type { PortalClient } from "@/lib/types";
 
 export default function PortalHomePage() {
@@ -24,6 +25,8 @@ export default function PortalHomePage() {
           <p className="subtle">Select a client account to view its matters and shared documents.</p>
         </div>
       </section>
+
+      <MyConsultations />
 
       <section className="panel matters-panel">
         <div className="panel-heading">

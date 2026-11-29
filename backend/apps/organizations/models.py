@@ -24,6 +24,28 @@ class Organization(models.Model):
     )
     home_region = models.CharField(max_length=32, default="US")
     timezone = models.CharField(max_length=64, default="America/New_York")
+    country = models.ForeignKey(
+        "jurisdictions.Country",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="organizations",
+        help_text="Country of establishment; selects legal-pack defaults and data region.",
+    )
+    default_language = models.ForeignKey(
+        "jurisdictions.Language",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="+",
+    )
+    working_languages = models.ManyToManyField(
+        "jurisdictions.Language",
+        blank=True,
+        related_name="organizations",
+        help_text="Languages the firm serves clients in (bilingual firms, e.g. CA/CM/BE/CH).",
+    )
+    currency_code = models.CharField(max_length=3, default="USD", help_text="ISO 4217.")
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

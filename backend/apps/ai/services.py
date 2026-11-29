@@ -3,6 +3,7 @@ a SearchProvider is only ever handed IDs already cleared by matter/ethical-wall 
 it never sees, or decides access to, the full corpus.
 """
 
+from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import QuerySet
@@ -15,9 +16,11 @@ from apps.matters.policies import has_matter_access
 from apps.organizations.models import OrganizationMembership
 from apps.professionals.models import LegalProfessional
 
+from .extraction import PAGE_BREAK
 from .models import AIApproval, AIExecution, AIOutput, SearchChunk, SourceCitation
 from .providers import (
     AIGenerationRequest,
+    AIProviderError,
     SearchContext,
     get_ai_provider,
     get_embedding_provider,
@@ -25,17 +28,42 @@ from .providers import (
 )
 
 MAX_CHUNK_CHARS = 800
+DEFAULT_MAX_CONTEXT_CHUNKS = 12
 
 
 def _split_into_chunks(text: str, *, max_chars: int = MAX_CHUNK_CHARS) -> list[tuple[int, int]]:
-    """Fixed-size character windows over `text`; returns (start_offset, end_offset) pairs.
+    """Contiguous windows of at most `max_chars` covering all of `text` with no gaps/overlaps.
 
-    Deliberately naive (no paragraph/layout awareness) until OCR layout data exists to chunk
-    against instead — see docs/rag-production-plan.md.
+    Each window ends at the latest page break, paragraph break, sentence end or whitespace in
+    its final 30%, so chunks rarely split a word or sentence; text with no such boundary falls
+    back to a hard cut at `max_chars`. Returns (start_offset, end_offset) pairs.
     """
     if not text:
         return []
-    return [(start, min(start + max_chars, len(text))) for start in range(0, len(text), max_chars)]
+    offsets: list[tuple[int, int]] = []
+    start = 0
+    length = len(text)
+    while start < length:
+        hard_end = min(start + max_chars, length)
+        end = hard_end
+        if hard_end < length:
+            floor = start + int(max_chars * 0.7)
+            window = text[floor:hard_end]
+            for boundary in (PAGE_BREAK, "\n\n", ". ", "\n", " "):
+                position = window.rfind(boundary)
+                if position != -1:
+                    end = floor + position + len(boundary)
+                    break
+        offsets.append((start, end))
+        start = end
+    return offsets
+
+
+def _page_number_at(text: str, offset: int) -> int | None:
+    """1-based page for an offset when the extractor emitted page breaks, else None."""
+    if PAGE_BREAK not in text:
+        return None
+    return text.count(PAGE_BREAK, 0, offset) + 1
 
 
 def chunk_document_version(version: DocumentVersion) -> int:
@@ -54,15 +82,21 @@ def chunk_document_version(version: DocumentVersion) -> int:
     embeddings = get_embedding_provider().embed([text[start:end] for start, end in offsets])
     created = 0
     for index, (start, end) in enumerate(offsets):
+        page = _page_number_at(text, start)
         SearchChunk.objects.create(
             organization=document.organization,
             matter=document.matter,
             document=document,
             document_version=version,
             chunk_index=index,
+            page_number=page,
             start_offset=start,
             end_offset=end,
-            chunk_text_reference=f"documents/{version.id}#chunk{index}",
+            chunk_text_reference=(
+                f"documents/{version.id}#p{page}-chunk{index}"
+                if page
+                else f"documents/{version.id}#chunk{index}"
+            ),
             classification=document.classification,
             embedding=embeddings[index],
             embedding_status=SearchChunk.EmbeddingStatus.INDEXED,
@@ -76,7 +110,14 @@ def resolve_chunk_text(chunk: SearchChunk) -> str:
     if chunk.start_offset is None or chunk.end_offset is None:
         return chunk.chunk_text_reference  # legacy/hand-created chunk with no real text pipeline
     text = chunk.document_version.extracted_text or ""
-    return text[chunk.start_offset : chunk.end_offset]
+    return text[chunk.start_offset : chunk.end_offset].replace(PAGE_BREAK, "\n")
+
+
+def _chunk_label(chunk: SearchChunk) -> str:
+    label = chunk.document.title or "Document"
+    if chunk.page_number:
+        label += f", p. {chunk.page_number}"
+    return label
 
 
 def _professional_context(*, membership: OrganizationMembership) -> str:
@@ -101,7 +142,6 @@ def authorized_chunks_for_matter(
     return SearchChunk.objects.filter(organization_id=membership.organization_id, matter=matter)
 
 
-@transaction.atomic
 def ask_matter_question(
     *,
     membership: OrganizationMembership,
@@ -110,7 +150,12 @@ def ask_matter_question(
     query: str,
     task_type: str = AIExecution.TaskType.MATTER_QA,
 ) -> AIOutput:
-    """The RAG entry point: authorization -> pre-scoped search -> generation -> auditable output."""
+    """The RAG entry point: authorization -> pre-scoped search -> generation -> auditable output.
+
+    Deliberately not one big transaction: the provider call may be a slow network request, and a
+    failed call must still leave a FAILED `AIExecution` behind for audit/cost tracking.
+    Raises AIProviderError when generation fails.
+    """
     if membership.organization_id != matter.organization_id:
         raise ValidationError("Membership does not belong to this matter's organization.")
 
@@ -131,55 +176,94 @@ def ask_matter_question(
     ranked_chunk_ids = get_search_provider().search(query, context)
     # Re-filter by the authorized queryset even though the provider was only given
     # authorized IDs: a misbehaving/compromised provider can never smuggle in extra rows.
-    chunks = list(authorized.filter(id__in=ranked_chunk_ids))
-
-    result = get_ai_provider().generate(
-        AIGenerationRequest(
-            prompt=query,
-            task_type=task_type,
-            context_chunks=[resolve_chunk_text(chunk) for chunk in chunks],
-            professional_context=_professional_context(membership=membership),
+    by_id = {
+        chunk.id: chunk
+        for chunk in authorized.filter(id__in=ranked_chunk_ids).select_related(
+            "document", "document_version"
         )
-    )
+    }
+    # Keep the provider's ranking (the queryset's default ordering would discard it), then cap
+    # how much context reaches generation.
+    max_chunks = getattr(settings, "AI_MAX_CONTEXT_CHUNKS", DEFAULT_MAX_CONTEXT_CHUNKS)
+    chunks = [by_id[chunk_id] for chunk_id in dict.fromkeys(ranked_chunk_ids) if chunk_id in by_id]
+    chunks = chunks[:max_chunks]
 
-    execution.provider = result.provider
-    execution.model = result.model
-    execution.token_usage = result.token_usage
-    execution.estimated_cost = result.estimated_cost
-    execution.status = AIExecution.Status.SUCCEEDED
-    execution.completed_at = timezone.now()
-    execution.save(
-        update_fields=[
-            "provider",
-            "model",
-            "token_usage",
-            "estimated_cost",
-            "status",
-            "completed_at",
+    try:
+        result = get_ai_provider().generate(
+            AIGenerationRequest(
+                prompt=query,
+                task_type=task_type,
+                context_chunks=[resolve_chunk_text(chunk) for chunk in chunks],
+                context_titles=[_chunk_label(chunk) for chunk in chunks],
+                professional_context=_professional_context(membership=membership),
+            )
+        )
+    except AIProviderError as error:
+        execution.status = AIExecution.Status.FAILED
+        execution.failure_reason = error.public_message[:255]
+        execution.completed_at = timezone.now()
+        execution.save(update_fields=["status", "failure_reason", "completed_at"])
+        record_audit_event(
+            action="ai.execution_failed",
+            resource_type="ai_execution",
+            resource_id=execution.id,
+            organization_id=membership.organization_id,
+            actor_id=user.id,
+            success=False,
+            metadata={"task_type": task_type, "retryable": error.retryable},
+        )
+        raise
+
+    if result.cited_context_indexes is None:
+        cited_chunks = chunks
+    else:
+        cited_chunks = [
+            chunks[index] for index in result.cited_context_indexes if 0 <= index < len(chunks)
         ]
-    )
 
-    output = AIOutput.objects.create(
-        execution=execution,
-        organization=membership.organization,
-        matter=matter,
-        query=query,
-        content=result.content,
-        status=AIOutput.Status.NEEDS_REVIEW,
-    )
-    for chunk in chunks:
-        SourceCitation.objects.create(
-            output=output, search_chunk=chunk, excerpt_reference=chunk.chunk_text_reference
+    with transaction.atomic():
+        execution.provider = result.provider
+        execution.model = result.model
+        execution.token_usage = result.token_usage
+        execution.estimated_cost = result.estimated_cost
+        execution.status = AIExecution.Status.SUCCEEDED
+        execution.completed_at = timezone.now()
+        execution.save(
+            update_fields=[
+                "provider",
+                "model",
+                "token_usage",
+                "estimated_cost",
+                "status",
+                "completed_at",
+            ]
         )
 
-    record_audit_event(
-        action="ai.execution_completed",
-        resource_type="ai_output",
-        resource_id=output.id,
-        organization_id=membership.organization_id,
-        actor_id=user.id,
-        metadata={"task_type": task_type, "citation_count": len(chunks)},
-    )
+        output = AIOutput.objects.create(
+            execution=execution,
+            organization=membership.organization,
+            matter=matter,
+            query=query,
+            content=result.content,
+            status=AIOutput.Status.NEEDS_REVIEW,
+        )
+        for chunk in cited_chunks:
+            SourceCitation.objects.create(
+                output=output, search_chunk=chunk, excerpt_reference=chunk.chunk_text_reference
+            )
+
+        record_audit_event(
+            action="ai.execution_completed",
+            resource_type="ai_output",
+            resource_id=output.id,
+            organization_id=membership.organization_id,
+            actor_id=user.id,
+            metadata={
+                "task_type": task_type,
+                "citation_count": len(cited_chunks),
+                "context_chunk_count": len(chunks),
+            },
+        )
     return output
 
 

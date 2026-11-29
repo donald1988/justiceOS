@@ -8,6 +8,8 @@ import { Eye, EyeOff, Lock, LogIn, Mail, MapPin, UserPlus, UserRound } from "luc
 
 import { apiRequest, ApiError, formatApiErrorDetail } from "@/lib/api-client";
 import { useSession } from "@/lib/session";
+import { useI18n } from "@/lib/i18n";
+import BookingPicker from "@/components/booking-picker";
 import type { Jurisdiction, PracticeArea, ProfessionalType, PublicProfessional } from "@/lib/types";
 
 type AuthMode = "signin" | "signup";
@@ -201,6 +203,7 @@ function ConsultationForm({
 
 function DirectoryCard({ professional }: { professional: PublicProfessional }) {
   const sessionQuery = useSession();
+  const { t, languageName } = useI18n();
   const [isOpen, setIsOpen] = useState(false);
   const [sent, setSent] = useState(false);
 
@@ -221,6 +224,9 @@ function DirectoryCard({ professional }: { professional: PublicProfessional }) {
           {[professional.public_location, professional.jurisdiction_name].filter(Boolean).join(", ")}
         </p>
       )}
+      {professional.spoken_languages?.length > 0 && (
+        <p className="subtle">{professional.spoken_languages.map(languageName).join(" · ")}</p>
+      )}
       {professional.practice_areas.length > 0 && (
         <p className="subtle">{professional.practice_areas.join(", ")}</p>
       )}
@@ -228,7 +234,7 @@ function DirectoryCard({ professional }: { professional: PublicProfessional }) {
 
       {!isOpen && !sent && (
         <button className="small-button primary" onClick={() => setIsOpen(true)} type="button">
-          Request a consultation
+          {t("booking.book")}
         </button>
       )}
 
@@ -237,7 +243,13 @@ function DirectoryCard({ professional }: { professional: PublicProfessional }) {
       )}
 
       {isOpen && !sent && isAuthenticated && (
-        <ConsultationForm defaultName={defaultName} onSent={() => setSent(true)} professional={professional} />
+        <BookingPicker
+          defaultName={defaultName}
+          fallback={
+            <ConsultationForm defaultName={defaultName} onSent={() => setSent(true)} professional={professional} />
+          }
+          professionalId={professional.id}
+        />
       )}
 
       {sent && (

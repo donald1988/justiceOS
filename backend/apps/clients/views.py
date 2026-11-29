@@ -47,11 +47,14 @@ class ClientListCreateView(APIView):
             return Response({"detail": "Client access denied."}, status=status.HTTP_403_FORBIDDEN)
         serializer = ClientCreateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        client = create_client(
-            organization=membership.organization,
-            created_by=request.user,
-            **serializer.validated_data,
-        )
+        try:
+            client = create_client(
+                organization=membership.organization,
+                created_by=request.user,
+                **serializer.validated_data,
+            )
+        except ValidationError as error:
+            return Response({"detail": error.messages}, status=status.HTTP_400_BAD_REQUEST)
         return Response(ClientSerializer(client).data, status=status.HTTP_201_CREATED)
 
 

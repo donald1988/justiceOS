@@ -9,6 +9,7 @@ from apps.organizations.models import OrganizationMembership
 from apps.organizations.policies import has_permission
 
 from .models import AIOutput
+from .providers import AIProviderError
 from .serializers import AIOutputSerializer, ApprovalDecisionSerializer, AskQuestionSerializer
 from .services import approve_ai_output, ask_matter_question
 
@@ -47,12 +48,18 @@ class MatterAskView(APIView):
             return Response({"detail": "Matter not found."}, status=status.HTTP_404_NOT_FOUND)
         serializer = AskQuestionSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        output = ask_matter_question(
-            membership=membership,
-            matter=matter,
-            user=request.user,
-            query=serializer.validated_data["query"],
-        )
+        try:
+            output = ask_matter_question(
+                membership=membership,
+                matter=matter,
+                user=request.user,
+                query=serializer.validated_data["query"],
+            )
+        except AIProviderError as error:
+            return Response(
+                {"detail": error.public_message, "retryable": error.retryable},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
         return Response(AIOutputSerializer(output).data, status=status.HTTP_201_CREATED)
 
 

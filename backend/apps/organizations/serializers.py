@@ -1,13 +1,40 @@
+from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import serializers
+
+from apps.jurisdictions.serializers import default_first
 
 from .models import Organization, OrganizationMembership, Role, UserPermission
 
 
 class OrganizationSerializer(serializers.ModelSerializer):
+    country = serializers.CharField(source="country_id", read_only=True, default=None)
+    country_launch_status = serializers.CharField(
+        source="country.launch_status", read_only=True, default=None
+    )
+    default_language = serializers.CharField(
+        source="default_language_id", read_only=True, default=None
+    )
+    working_languages = serializers.SerializerMethodField()
+
     class Meta:
         model = Organization
-        fields = ("id", "name", "slug", "organization_type", "home_region", "timezone")
+        fields = (
+            "id",
+            "name",
+            "slug",
+            "organization_type",
+            "home_region",
+            "timezone",
+            "country",
+            "country_launch_status",
+            "default_language",
+            "working_languages",
+            "currency_code",
+        )
         read_only_fields = ("id", "slug")
+
+    def get_working_languages(self, organization: Organization) -> list[str]:
+        return default_first(organization.working_languages.all(), organization.default_language_id)
 
 
 class OrganizationCreateSerializer(serializers.Serializer):
@@ -16,7 +43,22 @@ class OrganizationCreateSerializer(serializers.Serializer):
         choices=Organization.OrganizationType.choices,
         default=Organization.OrganizationType.LAW_FIRM,
     )
-    timezone = serializers.CharField(max_length=64, default="America/New_York")
+    timezone = serializers.CharField(max_length=64, required=False, allow_blank=True, default="")
+    country = serializers.CharField(max_length=2, required=False, allow_blank=True)
+    default_language = serializers.CharField(max_length=8, required=False, allow_blank=True)
+    working_languages = serializers.ListField(
+        child=serializers.CharField(max_length=8), required=False, max_length=10
+    )
+
+    def validate_timezone(self, value: str) -> str:
+        if value:
+            from apps.accounts.services import validate_timezone
+
+            try:
+                validate_timezone(value)
+            except DjangoValidationError as error:
+                raise serializers.ValidationError(error.messages) from error
+        return value
 
 
 class ActiveOrganizationSerializer(serializers.Serializer):

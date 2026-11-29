@@ -9,6 +9,31 @@ class RegistrationSerializer(serializers.Serializer):
     password = serializers.CharField(write_only=True, min_length=12, trim_whitespace=False)
     first_name = serializers.CharField(required=False, allow_blank=True, max_length=150)
     last_name = serializers.CharField(required=False, allow_blank=True, max_length=150)
+    country = serializers.CharField(required=False, allow_blank=True, max_length=2)
+    language = serializers.CharField(required=False, allow_blank=True, max_length=8)
+    timezone = serializers.CharField(required=False, allow_blank=True, max_length=64)
+
+
+class UserProfileSerializer(serializers.Serializer):
+    display_name = serializers.CharField(read_only=True)
+    country = serializers.CharField(source="country_id", read_only=True, default=None)
+    language = serializers.SerializerMethodField()
+    direction = serializers.SerializerMethodField()
+    locale = serializers.CharField(read_only=True)
+    timezone = serializers.CharField(read_only=True)
+
+    def get_language(self, profile) -> str:
+        return profile.language_id or "en"
+
+    def get_direction(self, profile) -> str:
+        return profile.language.direction if profile.language_id else "ltr"
+
+
+class UserProfileUpdateSerializer(serializers.Serializer):
+    country = serializers.CharField(required=False, allow_blank=True, max_length=2)
+    language = serializers.CharField(required=False, allow_blank=True, max_length=8)
+    timezone = serializers.CharField(required=False, max_length=64)
+    display_name = serializers.CharField(required=False, allow_blank=True, max_length=255)
 
 
 class LoginSerializer(serializers.Serializer):

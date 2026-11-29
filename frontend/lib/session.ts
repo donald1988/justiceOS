@@ -1,12 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
 
 import { apiRequest } from "./api-client";
-import type { Membership, User } from "./types";
+import type { Membership, User, UserProfile } from "./types";
 
 export function useSession() {
   return useQuery({
     queryKey: ["session"],
-    queryFn: () => apiRequest<{ user: User }>("/api/v1/auth/session/"),
+    queryFn: () => apiRequest<{ user: User; profile?: UserProfile }>("/api/v1/auth/session/"),
     retry: false,
   });
 }
