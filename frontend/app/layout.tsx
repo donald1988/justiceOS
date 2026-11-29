@@ -20,9 +20,13 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
+    // suppressHydrationWarning: browser extensions inject attributes on <html> (e.g.
+    // `jd-enabled`), and the I18nProvider updates `lang`/`dir` client-side. It only
+    // silences attribute mismatches on this one element, not on its children.
     <html
       lang="en"
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
+      suppressHydrationWarning
     >
       <body className="min-h-full flex flex-col">
         <Providers>{children}</Providers>

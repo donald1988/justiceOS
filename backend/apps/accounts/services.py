@@ -14,6 +14,12 @@ from django.utils import timezone
 
 from apps.audit.services import record_audit_event
 from apps.common.services import dispatch_email, record_outbox_event
+from apps.jurisdictions.services import (
+    build_locale,
+    default_ui_language,
+    get_country,
+    get_language,
+)
 
 from .models import (
     EmailVerificationToken,
@@ -69,15 +75,59 @@ def record_login_attempt(
         )
 
 
+_VERIFICATION_EMAIL = {
+    "en": ("Verify your JusticeOS email", "Use this verification token: {token}"),
+    "fr": (
+        "Vérifiez votre adresse e-mail JusticeOS",
+        "Utilisez ce code de vérification : {token}",
+    ),
+    "es": (
+        "Verifique su correo electrónico de JusticeOS",
+        "Use este código de verificación: {token}",
+    ),
+}
+
+
+def validate_timezone(value: str) -> str:
+    from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+    try:
+        ZoneInfo(value)
+    except (ZoneInfoNotFoundError, ValueError) as error:
+        raise ValidationError(f"Unknown timezone: {value}.") from error
+    return value
+
+
 @transaction.atomic
 def register_user(
-    *, email: str, password: str, first_name: str = "", last_name: str = ""
+    *,
+    email: str,
+    password: str,
+    first_name: str = "",
+    last_name: str = "",
+    country: str = "",
+    language: str = "",
+    timezone_name: str = "",
 ) -> tuple[User, str]:
     validate_password(password)
+    country_row = get_country(country)
+    language_row = get_language(language) or default_ui_language(country_row)
+    tz = (
+        validate_timezone(timezone_name)
+        if timezone_name
+        else (country_row.default_timezone if country_row else "America/New_York")
+    )
     user = User.objects.create_user(
         email=email, password=password, first_name=first_name, last_name=last_name
     )
-    UserProfile.objects.create(user=user, display_name=f"{first_name} {last_name}".strip())
+    UserProfile.objects.create(
+        user=user,
+        display_name=f"{first_name} {last_name}".strip(),
+        country=country_row,
+        language=language_row,
+        locale=build_locale(language_row, country_row),
+        timezone=tz,
+    )
     raw_token = secrets.token_urlsafe(32)
     EmailVerificationToken.objects.create(
         user=user,
@@ -85,7 +135,14 @@ def register_user(
         expires_at=timezone.now() + timedelta(hours=24),
     )
     record_audit_event(
-        action="user.registered", resource_type="user", resource_id=user.id, actor_id=user.id
+        action="user.registered",
+        resource_type="user",
+        resource_id=user.id,
+        actor_id=user.id,
+        metadata={
+            "country": country_row.code if country_row else "",
+            "language": language_row.code,
+        },
     )
     record_outbox_event(
         event_type="user.registered",
@@ -94,14 +151,58 @@ def register_user(
         actor_id=user.id,
         payload={"user_id": str(user.id)},
     )
+    subject, body = _VERIFICATION_EMAIL.get(language_row.code, _VERIFICATION_EMAIL["en"])
     transaction.on_commit(
         lambda: dispatch_email(
-            recipient=user.email,
-            subject="Verify your JusticeOS email",
-            body=f"Use this verification token: {raw_token}",
+            recipient=user.email, subject=subject, body=body.format(token=raw_token)
         )
     )
     return user, raw_token
+
+
+def get_or_create_profile(user: User) -> UserProfile:
+    profile, _ = UserProfile.objects.select_related("country", "language").get_or_create(
+        user=user, defaults={"display_name": f"{user.first_name} {user.last_name}".strip()}
+    )
+    return profile
+
+
+@transaction.atomic
+def update_user_profile(
+    *,
+    user: User,
+    country: str | None = None,
+    language: str | None = None,
+    timezone_name: str | None = None,
+    display_name: str | None = None,
+) -> UserProfile:
+    profile = get_or_create_profile(user)
+    changed: list[str] = []
+    if country is not None:
+        profile.country = get_country(country) if country else None
+        changed.append("country")
+    if language is not None:
+        profile.language = get_language(language) or default_ui_language(profile.country)
+        changed.append("language")
+    if timezone_name is not None:
+        profile.timezone = validate_timezone(timezone_name)
+        changed.append("timezone")
+    if display_name is not None:
+        profile.display_name = display_name.strip()
+        changed.append("display_name")
+    if {"country", "language"} & set(changed):
+        profile.locale = build_locale(profile.language, profile.country)
+        changed.append("locale")
+    if changed:
+        profile.save(update_fields=[*changed, "updated_at"])
+        record_audit_event(
+            action="user.profile_updated",
+            resource_type="user",
+            resource_id=user.id,
+            actor_id=user.id,
+            metadata={"fields": changed},
+        )
+    return profile
 
 
 @transaction.atomic

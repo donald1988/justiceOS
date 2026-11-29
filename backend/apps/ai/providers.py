@@ -6,15 +6,19 @@ exists for anything that needs to run in the background). The `async def`
 signatures in the architecture doc describe the target shape once a real
 provider/orchestrator is wired in; that wiring is still deferred.
 
-Two provider modes exist, selected via the `AI_PROVIDER_MODE` setting ("null"/"local"):
+Three provider modes exist, selected via the `AI_PROVIDER_MODE` setting
+("null"/"local"/"anthropic"):
 - "null" (default): deterministic, no-op placeholders — unchanged behavior for every existing
   caller/test.
 - "local": a real, dependency-free local pipeline (hashing-based embeddings + cosine-similarity
   search + extractive "generation") that needs no external vendor credentials at all. It is a
   legitimate self-hosted/offline mode, not a placeholder — see docs/rag-production-plan.md.
-  A future "azure" mode can be added the same way once real credentials exist, with zero
-  changes to any call site (everything goes through get_ai_provider()/get_embedding_provider()/
-  get_search_provider()).
+- "anthropic": generation via Claude (Anthropic API) with native document citations; retrieval
+  stays on the local embedding/search pipeline, so the authorization model is unchanged and
+  Claude only ever sees chunks already cleared by matter/wall policy. Requires the
+  ANTHROPIC_API_KEY env var (or any credential the Anthropic SDK resolves).
+Every call site goes through get_ai_provider()/get_embedding_provider()/get_search_provider(),
+so adding modes never touches domain code.
 """
 
 import hashlib
@@ -35,6 +39,8 @@ class AIGenerationRequest:
     task_type: str = ""
     context_chunks: list[str] = field(default_factory=list)
     professional_context: str = ""
+    # Human-readable label per context chunk (e.g. "Lease.pdf, p. 3"), same order as chunks.
+    context_titles: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -44,6 +50,18 @@ class AIGenerationResult:
     model: str
     token_usage: int = 0
     estimated_cost: float = 0.0
+    # Indexes into AIGenerationRequest.context_chunks the answer actually relied on.
+    # None means "the provider can't tell" and every supplied chunk is cited.
+    cited_context_indexes: tuple[int, ...] | None = None
+
+
+class AIProviderError(Exception):
+    """A provider failed (network, quota, auth, refusal). Safe to show `public_message`."""
+
+    def __init__(self, public_message: str, *, retryable: bool = False) -> None:
+        super().__init__(public_message)
+        self.public_message = public_message
+        self.retryable = retryable
 
 
 class AIProvider(Protocol):
@@ -224,7 +242,12 @@ def _provider_mode() -> str:
 
 
 def get_ai_provider() -> AIProvider:
-    if _provider_mode() == "local":
+    mode = _provider_mode()
+    if mode == "anthropic":
+        from .claude import AnthropicAIProvider
+
+        return AnthropicAIProvider()
+    if mode == "local":
         return LocalExtractiveAIProvider()
     return NullAIProvider()
 
@@ -233,14 +256,18 @@ def get_ocr_provider() -> OCRProvider:
     return NullOCRProvider()
 
 
+def _uses_local_retrieval() -> bool:
+    # Anthropic has no embeddings endpoint; "anthropic" mode keeps local retrieval.
+    return _provider_mode() in ("local", "anthropic")
+
+
 def get_embedding_provider() -> EmbeddingProvider:
-    if _provider_mode() == "local":
+    if _uses_local_retrieval():
         return LocalHashingEmbeddingProvider()
     return NullEmbeddingProvider()
 
 
 def get_search_provider() -> SearchProvider:
-    if _provider_mode() == "local":
+    if _uses_local_retrieval():
         return LocalSimilaritySearchProvider()
     return NullSearchProvider()
-

@@ -10,6 +10,14 @@ from django.utils.text import slugify
 
 from apps.audit.services import record_audit_event
 from apps.common.services import dispatch_email, record_outbox_event
+from apps.jurisdictions.services import (
+    FALLBACK_COUNTRY,
+    default_ui_language,
+    ensure_workspaces_allowed,
+    get_country,
+    get_language,
+    get_languages,
+)
 
 from .models import (
     Organization,
@@ -76,17 +84,36 @@ def create_organization(
     *,
     owner,
     name: str,
-    timezone: str,
-    home_region: str = "US",
+    timezone: str = "",
+    home_region: str | None = None,
     organization_type: str = Organization.OrganizationType.LAW_FIRM,
+    country: str | None = None,
+    default_language: str | None = None,
+    working_languages: list[str] | None = None,
 ) -> OrganizationCreationResult:
+    """Country defaults to the owner's profile country (then the US). Raises
+    CountryNotAvailableError for countries still on the waitlist."""
+    if not country:
+        owner_profile = getattr(owner, "profile", None)
+        country = getattr(owner_profile, "country_id", None) or FALLBACK_COUNTRY
+    country_row = get_country(country, required=True)
+    ensure_workspaces_allowed(country_row)
+    language_row = get_language(default_language) or default_ui_language(country_row)
+    languages = get_languages(working_languages)
+    if language_row not in languages:
+        languages.insert(0, language_row)
     organization = Organization.objects.create(
         name=name,
         slug=_unique_slug(name),
         organization_type=organization_type,
-        timezone=timezone,
-        home_region=home_region,
+        timezone=timezone or country_row.default_timezone,
+        # Data placement follows the country's region policy, never client input alone.
+        home_region=home_region or country_row.data_region,
+        country=country_row,
+        default_language=language_row,
+        currency_code=country_row.currency_code,
     )
+    organization.working_languages.set(languages)
     owner_role = Role.objects.create(
         organization=organization,
         key="firm_owner",
@@ -128,6 +155,7 @@ def create_organization(
         resource_id=organization.id,
         organization_id=organization.id,
         actor_id=owner.id,
+        metadata={"country": country_row.code, "launch_status": country_row.launch_status},
     )
     record_outbox_event(
         event_type="organization.created",
@@ -229,7 +257,13 @@ def list_members(*, organization: Organization) -> list[OrganizationMembership]:
 
 @transaction.atomic
 def create_firm_member(
-    *, organization: Organization, created_by, email: str, first_name: str, last_name: str, role: Role
+    *,
+    organization: Organization,
+    created_by,
+    email: str,
+    first_name: str,
+    last_name: str,
+    role: Role,
 ):
     """Directly creates a lawyer's account under the firm, rather than requiring a
     self-service invite-accept round trip: the firm admin picks the name, email, and role,

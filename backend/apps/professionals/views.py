@@ -5,6 +5,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.jurisdictions.models import Jurisdiction
+from apps.jurisdictions.services import get_country, request_language_code
 from apps.organizations.models import OrganizationMembership
 from apps.organizations.policies import has_permission
 
@@ -27,6 +28,7 @@ from .services import (
     accept_directory_inquiry,
     create_directory_inquiry,
     create_legal_professional,
+    professional_types_for_country,
     set_practice_areas,
     update_preferences,
     update_professional_type,
@@ -52,8 +54,18 @@ class ProfessionalTypeListView(APIView):
     permission_classes = [permissions.AllowAny]
 
     def get(self, request):
-        types = ProfessionalType.objects.filter(is_active=True)
-        return Response(ProfessionalTypeSerializer(types, many=True).data)
+        """`?country=CM` returns universal types plus CM/civil-/mixed-law specific ones."""
+        try:
+            country = get_country(request.query_params.get("country"))
+        except ValidationError as error:
+            return Response({"detail": error.messages}, status=status.HTTP_400_BAD_REQUEST)
+        types = professional_types_for_country(country).prefetch_related(
+            "legal_systems", "countries"
+        )
+        serializer = ProfessionalTypeSerializer(
+            types, many=True, context={"language": request_language_code(request)}
+        )
+        return Response(serializer.data)
 
 
 class PracticeAreaListView(APIView):
@@ -64,7 +76,10 @@ class PracticeAreaListView(APIView):
 
     def get(self, request):
         areas = PracticeArea.objects.filter(is_active=True)
-        return Response(PracticeAreaSerializer(areas, many=True).data)
+        serializer = PracticeAreaSerializer(
+            areas, many=True, context={"language": request_language_code(request)}
+        )
+        return Response(serializer.data)
 
 
 class MyProfessionalProfileView(APIView):
@@ -101,6 +116,8 @@ class MyProfessionalProfileView(APIView):
                 organization=membership.organization,
                 user=request.user,
                 professional_type=professional_type,
+                preferred_language=serializer.validated_data.get("preferred_language", ""),
+                spoken_languages=serializer.validated_data.get("spoken_languages"),
             )
         except ValidationError as error:
             return Response({"detail": str(error)}, status=status.HTTP_400_BAD_REQUEST)
@@ -128,7 +145,10 @@ class MyProfessionalProfileView(APIView):
                 if jurisdiction_id
                 else None
             )
-        profile = update_profile_fields(legal_professional=profile, **fields)
+        try:
+            profile = update_profile_fields(legal_professional=profile, **fields)
+        except ValidationError as error:
+            return Response({"detail": error.messages}, status=status.HTTP_400_BAD_REQUEST)
         return Response(LegalProfessionalSerializer(profile).data)
 
 
@@ -209,8 +229,12 @@ class PublicDirectoryListView(APIView):
         profiles = (
             LegalProfessional.objects.filter(is_public_listed=True, organization__is_active=True)
             .select_related("organization", "professional_type", "default_jurisdiction")
-            .prefetch_related("practice_areas__practice_area")
+            .prefetch_related("practice_areas__practice_area", "spoken_languages")
         )
+        if country_code := request.query_params.get("country"):
+            profiles = profiles.filter(organization__country_id=country_code.upper())
+        if language_code := request.query_params.get("language"):
+            profiles = profiles.filter(spoken_languages__code=language_code.lower()).distinct()
         practice_area_code = request.query_params.get("practice_area")
         if practice_area_code:
             profiles = profiles.filter(
@@ -253,9 +277,7 @@ class DirectoryInquiryCreateView(APIView):
             requested_by=request.user,
             **serializer.validated_data,
         )
-        return Response(
-            {"detail": "Your request has been sent."}, status=status.HTTP_201_CREATED
-        )
+        return Response({"detail": "Your request has been sent."}, status=status.HTTP_201_CREATED)
 
 
 class DirectoryInquiryListView(APIView):
@@ -268,9 +290,7 @@ class DirectoryInquiryListView(APIView):
         if membership is None or not has_permission(
             membership=membership, permission_code="client.view"
         ):
-            return Response(
-                {"detail": "No active organization."}, status=status.HTTP_403_FORBIDDEN
-            )
+            return Response({"detail": "No active organization."}, status=status.HTTP_403_FORBIDDEN)
         inquiries = DirectoryInquiry.objects.filter(
             organization=membership.organization
         ).select_related("legal_professional__user")

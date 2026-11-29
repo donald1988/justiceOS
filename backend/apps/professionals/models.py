@@ -14,6 +14,18 @@ class ProfessionalType(models.Model):
     display_name = models.CharField(max_length=128)
     category = models.CharField(max_length=32, default="ATTORNEY")
     description = models.TextField(blank=True)
+    translations = models.JSONField(
+        default=dict, blank=True, help_text='Localized names, e.g. {"fr": "Avocat pénaliste"}.'
+    )
+    # Country specificity: a type with neither list set is universal. Otherwise it's offered in
+    # the listed countries and in any country whose legal system is listed (e.g. Notary for
+    # civil-law countries, Solicitor/Barrister for split-profession common-law countries).
+    legal_systems = models.ManyToManyField(
+        "jurisdictions.LegalSystem", blank=True, related_name="professional_types"
+    )
+    countries = models.ManyToManyField(
+        "jurisdictions.Country", blank=True, related_name="professional_types"
+    )
     is_active = models.BooleanField(default=True)
     sort_order = models.PositiveSmallIntegerField(default=0)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -30,6 +42,7 @@ class PracticeArea(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     code = models.CharField(max_length=64, unique=True)
     display_name = models.CharField(max_length=128)
+    translations = models.JSONField(default=dict, blank=True)
     is_active = models.BooleanField(default=True)
     sort_order = models.PositiveSmallIntegerField(default=0)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -61,6 +74,12 @@ class LegalProfessional(models.Model):
     bio = models.TextField(blank=True)
     years_of_experience = models.PositiveSmallIntegerField(null=True, blank=True)
     preferred_language = models.CharField(max_length=16, default="en")
+    spoken_languages = models.ManyToManyField(
+        "jurisdictions.Language",
+        blank=True,
+        related_name="legal_professionals",
+        help_text="Languages this professional can serve clients in (directory filter).",
+    )
     timezone = models.CharField(max_length=64, default="America/New_York")
     default_jurisdiction = models.ForeignKey(
         "jurisdictions.Jurisdiction",

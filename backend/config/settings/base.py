@@ -44,6 +44,7 @@ INSTALLED_APPS = [
     "apps.portal.apps.PortalConfig",
     "apps.billing.apps.BillingConfig",
     "apps.attention.apps.AttentionConfig",
+    "apps.scheduling.apps.SchedulingConfig",
 ]
 
 MIDDLEWARE = [
@@ -183,6 +184,15 @@ CELERY_BEAT_SCHEDULE = {
 # "local" = a real, dependency-free local RAG pipeline (hashing embeddings + cosine similarity
 # search + extractive generation) — no external vendor credentials required. See
 # apps/ai/providers.py and docs/rag-production-plan.md.
+# "anthropic" = local retrieval + Claude generation with native citations (apps/ai/claude.py);
+# needs ANTHROPIC_API_KEY in the environment.
 AI_PROVIDER_MODE = os.getenv("AI_PROVIDER_MODE", "null")
+AI_MAX_CONTEXT_CHUNKS = int(os.getenv("AI_MAX_CONTEXT_CHUNKS", "12"))
+AI_ANTHROPIC_MODEL = os.getenv("AI_ANTHROPIC_MODEL", "claude-opus-5-5")
+AI_ANTHROPIC_EFFORT = os.getenv("AI_ANTHROPIC_EFFORT", "high")
+AI_ANTHROPIC_MAX_TOKENS = int(os.getenv("AI_ANTHROPIC_MAX_TOKENS", "16000"))
+AI_ANTHROPIC_TIMEOUT_SECONDS = float(os.getenv("AI_ANTHROPIC_TIMEOUT_SECONDS", "120"))
+# Server-side refusal fallback (re-runs a declined request on a fallback model, same call).
+AI_ANTHROPIC_FALLBACKS = os.getenv("AI_ANTHROPIC_FALLBACKS", "true").lower() == "true"
 
 LOGGING = build_logging(debug=DEBUG)

@@ -8,6 +8,7 @@ from django.utils import timezone
 
 from apps.audit.services import record_audit_event
 from apps.common.services import record_outbox_event
+from apps.jurisdictions.services import get_country, get_language
 from apps.organizations.models import Organization
 
 from .models import Client, ClientPortalAccess, ClientPortalInvitation
@@ -21,13 +22,19 @@ def create_client(
     display_name: str,
     primary_email: str = "",
     primary_phone: str = "",
+    country: str = "",
+    preferred_language: str = "",
 ) -> Client:
+    """Country/language default to the firm's: most clients share the firm's country, and
+    communications should go out in a language the firm actually works in."""
     client = Client.objects.create(
         organization=organization,
         created_by=created_by,
         display_name=display_name,
         primary_email=primary_email,
         primary_phone=primary_phone,
+        country=get_country(country) if country else organization.country,
+        preferred_language=get_language(preferred_language) or organization.default_language,
     )
     record_audit_event(
         action="client.created",

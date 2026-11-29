@@ -7,32 +7,37 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useMemo, useState } from "react";
 
 import { apiRequest, ApiError } from "@/lib/api-client";
-import type { Membership } from "@/lib/types";
+import { useHydrated } from "@/lib/use-hydrated";
+import { isUiLanguage, useI18n } from "@/lib/i18n";
+import type { Membership, UserProfile } from "@/lib/types";
 import AuthBrandPanel from "@/components/auth-brand-panel";
-
-const loginSchema = z.object({
-  email: z.string().email("Enter a valid email address."),
-  password: z.string().min(1, "Password is required."),
-});
-
-type LoginForm = z.infer<typeof loginSchema>;
+import { LanguageSwitcher } from "@/components/region-fields";
 
 export default function LoginPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
+  const { t, setLanguage } = useI18n();
   const [formError, setFormError] = useState<string | null>(null);
   const [showPassword, setShowPassword] = useState(false);
   // Starts false (matching SSR output) so the submit button stays disabled until this
   // component has hydrated. Otherwise a click or Enter press that lands before React
   // attaches onSubmit falls through to a native HTML form submission, which reloads the
   // page as a GET request with the password exposed in the URL query string.
-  const [isHydrated, setIsHydrated] = useState(false);
-  useEffect(() => {
-    setIsHydrated(true);
-  }, []);
+  const isHydrated = useHydrated();
+
+  const loginSchema = useMemo(
+    () =>
+      z.object({
+        email: z.string().email(t("validation.email")),
+        password: z.string().min(1, t("validation.passwordRequired")),
+      }),
+    [t]
+  );
+  type LoginForm = z.infer<typeof loginSchema>;
+
   const {
     register,
     handleSubmit,
@@ -44,33 +49,36 @@ export default function LoginPage() {
     try {
       await apiRequest("/api/v1/auth/login/", { method: "POST", body: values });
       await queryClient.invalidateQueries({ queryKey: ["session"] });
+      // Switch the interface to the user's saved language before landing in the app.
+      const session = await apiRequest<{ profile?: UserProfile }>("/api/v1/auth/session/");
+      if (isUiLanguage(session.profile?.language)) setLanguage(session.profile.language);
       // Portal-only users (client accounts) have no organization membership at all.
       const memberships = await apiRequest<Membership[]>("/api/v1/organizations/memberships/");
       router.push(memberships.length > 0 ? "/dashboard" : "/portal");
     } catch (error) {
-      setFormError(error instanceof ApiError ? String(error.detail) : "Sign in failed.");
+      setFormError(error instanceof ApiError ? String(error.detail) : t("login.failed"));
     }
   });
 
   return (
     <main className="auth-split">
-      <AuthBrandPanel
-        copy="Sign back in to pick up right where you left off — matters, clients, and deadlines, all in one place."
-        heading="The workspace that remembers how you practice law."
-      />
+      <AuthBrandPanel copy={t("login.brandCopy")} heading={t("login.brandHeading")} />
 
       <div className="auth-form-panel">
         <div className="auth-form-inner">
-          <Link className="secondary-link auth-back-home" href="/">
-            <ArrowLeft size={14} aria-hidden="true" /> Back to home
-          </Link>
+          <div className="auth-topbar">
+            <Link className="secondary-link auth-back-home" href="/">
+              <ArrowLeft size={14} aria-hidden="true" /> {t("common.backHome")}
+            </Link>
+            <LanguageSwitcher />
+          </div>
 
-          <h1>Welcome back</h1>
-          <p className="subtle">Sign in to your workspace.</p>
+          <h1>{t("login.title")}</h1>
+          <p className="subtle">{t("login.subtitle")}</p>
 
           <form onSubmit={onSubmit} noValidate>
             <label className="field-label" htmlFor="email">
-              Email
+              {t("common.email")}
             </label>
             <div className="input-group">
               <Mail className="input-icon" size={16} aria-hidden="true" />
@@ -85,7 +93,7 @@ export default function LoginPage() {
             {errors.email && <p className="field-error">{errors.email.message}</p>}
 
             <label className="field-label" htmlFor="password">
-              Password
+              {t("common.password")}
             </label>
             <div className="input-group">
               <Lock className="input-icon" size={16} aria-hidden="true" />
@@ -97,7 +105,7 @@ export default function LoginPage() {
                 {...register("password")}
               />
               <button
-                aria-label={showPassword ? "Hide password" : "Show password"}
+                aria-label={showPassword ? t("common.hidePassword") : t("common.showPassword")}
                 className="input-toggle"
                 onClick={() => setShowPassword((value) => !value)}
                 tabIndex={-1}
@@ -111,12 +119,12 @@ export default function LoginPage() {
             {formError && <p className="field-error">{formError}</p>}
 
             <button className="new-button auth-submit" disabled={isSubmitting || !isHydrated} type="submit">
-              <LogIn size={16} aria-hidden="true" /> {isSubmitting ? "Signing in..." : "Sign in"}
+              <LogIn size={16} aria-hidden="true" /> {isSubmitting ? t("login.submitting") : t("login.submit")}
             </button>
           </form>
 
           <p className="auth-footer">
-            New to JusticeOS? <Link href="/register">Create account</Link>
+            {t("login.newHere")} <Link href="/register">{t("login.createAccount")}</Link>
           </p>
         </div>
       </div>

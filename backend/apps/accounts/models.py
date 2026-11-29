@@ -37,7 +37,25 @@ class UserProfile(models.Model):
     user = models.OneToOneField(User, on_delete=models.CASCADE, related_name="profile")
     display_name = models.CharField(max_length=255, blank=True)
     timezone = models.CharField(max_length=64, default="America/New_York")
-    locale = models.CharField(max_length=16, default="en-US")
+    locale = models.CharField(
+        max_length=16, default="en-US", help_text="BCP 47 tag derived from language + country."
+    )
+    country = models.ForeignKey(
+        "jurisdictions.Country",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="user_profiles",
+        help_text="Where the user practices / lives; drives defaults, not authorization.",
+    )
+    language = models.ForeignKey(
+        "jurisdictions.Language",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="user_profiles",
+        help_text="Preferred interface and communication language.",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

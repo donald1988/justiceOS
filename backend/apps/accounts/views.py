@@ -12,6 +12,8 @@ from .serializers import (
     PasswordResetConfirmSerializer,
     RegistrationSerializer,
     TokenSerializer,
+    UserProfileSerializer,
+    UserProfileUpdateSerializer,
     UserSerializer,
 )
 from .services import (
@@ -19,10 +21,12 @@ from .services import (
     begin_totp_enrollment,
     confirm_totp_enrollment,
     create_password_reset,
+    get_or_create_profile,
     record_login_attempt,
     register_user,
     reset_password,
     revoke_session,
+    update_user_profile,
     use_recovery_code,
     verify_email,
     verify_totp,
@@ -46,7 +50,38 @@ class SessionView(APIView):
     permission_classes = [permissions.IsAuthenticated]
 
     def get(self, request):
-        return Response({"user": UserSerializer(request.user).data})
+        profile = get_or_create_profile(request.user)
+        return Response(
+            {
+                "user": UserSerializer(request.user).data,
+                "profile": UserProfileSerializer(profile).data,
+            }
+        )
+
+
+class ProfileView(APIView):
+    """The signed-in user's language/country/timezone preferences."""
+
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+        return Response(UserProfileSerializer(get_or_create_profile(request.user)).data)
+
+    def patch(self, request):
+        serializer = UserProfileUpdateSerializer(data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        try:
+            profile = update_user_profile(
+                user=request.user,
+                country=data.get("country"),
+                language=data.get("language"),
+                timezone_name=data.get("timezone"),
+                display_name=data.get("display_name"),
+            )
+        except ValidationError as error:
+            return Response({"detail": error.messages}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(UserProfileSerializer(profile).data)
 
 
 class RegisterView(APIView):
@@ -57,10 +92,15 @@ class RegisterView(APIView):
         serializer = RegistrationSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         try:
-            user, verification_token = register_user(**serializer.validated_data)
+            data = dict(serializer.validated_data)
+            data["timezone_name"] = data.pop("timezone", "")
+            user, verification_token = register_user(**data)
         except ValidationError as error:
             return Response({"detail": error.messages}, status=status.HTTP_400_BAD_REQUEST)
-        response = {"user": UserSerializer(user).data}
+        response = {
+            "user": UserSerializer(user).data,
+            "profile": UserProfileSerializer(user.profile).data,
+        }
         if settings.DEBUG:
             response["verification_token"] = verification_token
         return Response(response, status=status.HTTP_201_CREATED)

@@ -1,6 +1,7 @@
 from rest_framework import serializers
 
 from apps.jurisdictions.serializers import JurisdictionSerializer
+from apps.jurisdictions.services import localized_name
 
 from .models import (
     DirectoryInquiry,
@@ -13,13 +14,29 @@ from .models import (
 )
 
 
-class ProfessionalTypeSerializer(serializers.ModelSerializer):
+class _LocalizedNameMixin:
+    """`display_name` in the request's language (context["language"]), English fallback."""
+
+    def get_display_name(self, obj) -> str:
+        return localized_name(obj, self.context.get("language", "en"))
+
+
+class ProfessionalTypeSerializer(_LocalizedNameMixin, serializers.ModelSerializer):
+    display_name = serializers.SerializerMethodField()
+    is_country_specific = serializers.SerializerMethodField()
+
     class Meta:
         model = ProfessionalType
-        fields = ("id", "code", "display_name", "category", "description")
+        fields = ("id", "code", "display_name", "category", "description", "is_country_specific")
+
+    def get_is_country_specific(self, professional_type: ProfessionalType) -> bool:
+        # Uses prefetched relations when the view provides them.
+        return bool(professional_type.legal_systems.all() or professional_type.countries.all())
 
 
-class PracticeAreaSerializer(serializers.ModelSerializer):
+class PracticeAreaSerializer(_LocalizedNameMixin, serializers.ModelSerializer):
+    display_name = serializers.SerializerMethodField()
+
     class Meta:
         model = PracticeArea
         fields = ("id", "code", "display_name")
@@ -67,6 +84,7 @@ class LegalProfessionalSerializer(serializers.ModelSerializer):
     credentials = ProfessionalCredentialSerializer(many=True, read_only=True)
     preference = ProfessionalPreferenceSerializer(read_only=True)
     default_jurisdiction = JurisdictionSerializer(read_only=True)
+    spoken_languages = serializers.SlugRelatedField(many=True, read_only=True, slug_field="code")
 
     class Meta:
         model = LegalProfessional
@@ -77,6 +95,7 @@ class LegalProfessionalSerializer(serializers.ModelSerializer):
             "bio",
             "years_of_experience",
             "preferred_language",
+            "spoken_languages",
             "timezone",
             "default_jurisdiction",
             "onboarding_completed",
@@ -92,6 +111,10 @@ class LegalProfessionalSerializer(serializers.ModelSerializer):
 class LegalProfessionalCreateSerializer(serializers.Serializer):
     professional_type_id = serializers.UUIDField()
     display_title = serializers.CharField(max_length=128, required=False, allow_blank=True)
+    preferred_language = serializers.CharField(max_length=8, required=False, allow_blank=True)
+    spoken_languages = serializers.ListField(
+        child=serializers.CharField(max_length=8), required=False, max_length=20
+    )
 
 
 class ProfessionalTypeChangeSerializer(serializers.Serializer):
@@ -110,6 +133,10 @@ class ProfessionalProfileUpdateSerializer(serializers.Serializer):
     public_location = serializers.CharField(max_length=128, required=False, allow_blank=True)
     is_public_listed = serializers.BooleanField(required=False)
     default_jurisdiction_id = serializers.UUIDField(required=False, allow_null=True)
+    preferred_language = serializers.CharField(max_length=8, required=False)
+    spoken_languages = serializers.ListField(
+        child=serializers.CharField(max_length=8), required=False, max_length=20
+    )
 
 
 class PublicProfessionalSerializer(serializers.ModelSerializer):
@@ -118,9 +145,7 @@ class PublicProfessionalSerializer(serializers.ModelSerializer):
     professional_type_name = serializers.CharField(
         source="professional_type.display_name", read_only=True
     )
-    professional_type_code = serializers.CharField(
-        source="professional_type.code", read_only=True
-    )
+    professional_type_code = serializers.CharField(source="professional_type.code", read_only=True)
     jurisdiction_name = serializers.CharField(
         source="default_jurisdiction.display_name", default=None, read_only=True
     )
@@ -128,6 +153,8 @@ class PublicProfessionalSerializer(serializers.ModelSerializer):
         source="default_jurisdiction.code", default=None, read_only=True
     )
     practice_areas = serializers.SerializerMethodField()
+    country = serializers.CharField(source="organization.country_id", default=None, read_only=True)
+    spoken_languages = serializers.SlugRelatedField(many=True, read_only=True, slug_field="code")
 
     class Meta:
         model = LegalProfessional
@@ -135,6 +162,8 @@ class PublicProfessionalSerializer(serializers.ModelSerializer):
             "id",
             "organization_id",
             "organization_name",
+            "country",
+            "spoken_languages",
             "professional_type_name",
             "professional_type_code",
             "jurisdiction_name",

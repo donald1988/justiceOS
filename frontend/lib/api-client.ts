@@ -2,6 +2,13 @@
 // origin (see next.config.ts), keeping the session cookie same-site in the browser.
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL ?? "";
 
+// Set by the I18nProvider; lets the API localize reference data (professional types, etc.).
+let requestLanguage = "en";
+
+export function setRequestLanguage(language: string): void {
+  requestLanguage = language;
+}
+
 export class ApiError extends Error {
   status: number;
   detail: unknown;
@@ -46,7 +53,7 @@ type RequestOptions = {
 
 export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const { method = "GET", body, isFormData = false } = options;
-  const headers: Record<string, string> = {};
+  const headers: Record<string, string> = { "Accept-Language": requestLanguage };
   if (!isFormData) headers["Content-Type"] = "application/json";
   if (method !== "GET") {
     const csrfToken = readCookie("csrftoken");

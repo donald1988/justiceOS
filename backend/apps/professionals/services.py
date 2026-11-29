@@ -1,8 +1,10 @@
 from django.core.exceptions import ValidationError
-from django.db import transaction
+from django.db import models, transaction
 
 from apps.audit.services import record_audit_event
 from apps.common.services import dispatch_email, record_outbox_event
+from apps.jurisdictions.models import Jurisdiction
+from apps.jurisdictions.services import get_language, get_languages
 from apps.organizations.models import Organization
 
 from .models import (
@@ -16,15 +18,54 @@ from .models import (
 )
 
 
+def professional_types_for_country(country):
+    """Universal types plus those tied to this country or its legal system."""
+    types = ProfessionalType.objects.filter(is_active=True)
+    if country is None:
+        return types
+    universal = models.Q(legal_systems__isnull=True, countries__isnull=True)
+    specific = models.Q(countries=country) | models.Q(legal_systems=country.legal_system_id)
+    return types.filter(universal | specific).distinct()
+
+
 @transaction.atomic
 def create_legal_professional(
-    *, organization: Organization, user, professional_type: ProfessionalType
+    *,
+    organization: Organization,
+    user,
+    professional_type: ProfessionalType,
+    preferred_language: str = "",
+    spoken_languages: list[str] | None = None,
 ) -> LegalProfessional:
     if LegalProfessional.objects.filter(organization=organization, user=user).exists():
         raise ValidationError("A professional profile already exists for this organization.")
-    legal_professional = LegalProfessional.objects.create(
-        organization=organization, user=user, professional_type=professional_type
+    if (
+        organization.country_id
+        and not professional_types_for_country(organization.country)
+        .filter(id=professional_type.id)
+        .exists()
+    ):
+        raise ValidationError("This professional type is not offered in your country.")
+    profile = getattr(user, "profile", None)
+    language = get_language(preferred_language) or (
+        profile.language if profile is not None and profile.language_id else None
     )
+    legal_professional = LegalProfessional.objects.create(
+        organization=organization,
+        user=user,
+        professional_type=professional_type,
+        preferred_language=language.code if language else "en",
+        timezone=profile.timezone if profile is not None else organization.timezone,
+        default_jurisdiction=Jurisdiction.objects.filter(
+            code=organization.country_id, level=Jurisdiction.Level.NATIONAL
+        ).first()
+        if organization.country_id
+        else None,
+    )
+    spoken = get_languages(spoken_languages)
+    if not spoken and language is not None:
+        spoken = [language]
+    legal_professional.spoken_languages.set(spoken)
     ProfessionalPreference.objects.create(legal_professional=legal_professional)
     record_audit_event(
         action="professional.profile_created",
@@ -133,6 +174,11 @@ def update_profile_fields(*, legal_professional: LegalProfessional, **fields) ->
         "default_jurisdiction",
     }
     update_fields = []
+    if "preferred_language" in fields:
+        legal_professional.preferred_language = get_language(fields["preferred_language"]).code
+        update_fields.append("preferred_language")
+    if "spoken_languages" in fields:
+        legal_professional.spoken_languages.set(get_languages(fields["spoken_languages"]))
     for field, value in fields.items():
         if field in allowed_fields:
             setattr(legal_professional, field, value)
@@ -144,7 +190,13 @@ def update_profile_fields(*, legal_professional: LegalProfessional, **fields) ->
 
 @transaction.atomic
 def create_directory_inquiry(
-    *, legal_professional: LegalProfessional, requested_by, name: str, phone: str, message: str
+    *,
+    legal_professional: LegalProfessional,
+    requested_by,
+    name: str,
+    phone: str,
+    message: str,
+    notify: bool = True,
 ) -> DirectoryInquiry:
     """Booking a consultation requires an account: `requested_by` is always a real,
     authenticated user, and their account email is the only email we trust for contact —
@@ -173,6 +225,8 @@ def create_directory_inquiry(
         actor_id=requested_by.id,
         payload={"email": requested_by.email},
     )
+    if not notify:  # caller (e.g. online booking) sends a richer notification itself
+        return inquiry
     dispatch_email(
         recipient=legal_professional.user.email,
         subject=f"New consultation request from {name}",
