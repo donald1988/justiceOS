@@ -1,0 +1,220 @@
+# Global Legal Discovery, Country-Aware Services & AI Matching — Audit and Plan
+
+Date: 2026-11-29. Status: **plan for approval**. No code from this document has been implemented
+yet. Statuses below come from the code and the dev database, not assumptions.
+
+## 1. Current-state architecture (what this builds on)
+
+```
+Country (74, ISO-2) ─ legal_system, official/default languages, currency, timezone, data_region,
+   │                   launch_status (AVAILABLE/BETA/WAITLIST), bar_authority, professional_title
+   ├─ Jurisdiction (level SUPRANATIONAL/NATIONAL/FEDERAL/STATE/LOCAL, parent) — only US has
+   │   sub-national rows (51 states + federal); every other country has 1 NATIONAL row
+   └─ Organization.country ── LegalProfessional (one per user per org)
+                                 ├─ default_jurisdiction → Jurisdiction   (one value)
+                                 ├─ public_location  (free text!)          (one value)
+                                 ├─ practice_areas → PracticeArea (global taxonomy, 19 codes,
+                                 │      en/fr/es names + guides)
+                                 ├─ spoken_languages → Language
+                                 └─ credentials → ProfessionalCredential (jurisdiction FK + label,
+                                        PENDING/VERIFIED/REJECTED, staff-reviewed)
+ProfessionalType ─ countries / legal_systems mapping (country-specific types: NOTARY, SOLICITOR…)
+DirectoryInquiry (structured intake, conflicts, AI triage) → Client → Matter (MatterJurisdiction
+   with purpose PRIMARY/GOVERNING_LAW/COURT…) → Documents → SearchChunk (matter-scoped RAG)
+SchedulingProfile / ConsultationBooking (Teams/Zoom/Meet/phone/in-person)
+UI language: independent of country (I18nProvider + profile.language) ✓
+```
+
+## 2. Verified feature inventory
+
+| # | Capability | Status | Evidence | Gap |
+|---|---|---|---|---|
+| 1 | Country catalog & launch control | Implemented | `jurisdictions.Country`, admin, `countries/` API | — |
+| 1b | Geographic hierarchy below country | **Missing** (US only) | 51 `STATE` jurisdictions; no divisions/cities for CM, FR, CA… | Divisions + cities model, per-country hierarchy config |
+| 2 | Lawyer directory | Implemented, US-centric UI | `PublicDirectoryListView` (country/language/area/type/jurisdiction/verified/bookable/q, paginated) | UI hard-codes a US "state" dropdown (`app/directory/page.tsx`, `find-a-lawyer-widget.tsx`, settings) |
+| 3 | Law-firm directory | **Missing** | Only professionals are listed; firm name is a field | Firm search mode, firm profile, team |
+| 4 | Professional profiles | Partial | bio, years, languages, title, practice areas, credentials | Photo, offices (multi-location), consultation fees, education/publications |
+| 5 | Registration / auth | Implemented | country + language + timezone at sign-up | — |
+| 6 | Client onboarding | Partial | inquiry → accept → client + portal | No client search-preference profile |
+| 7 | Legal services taxonomy | Implemented (global only) | `PracticeArea` + guides en/fr/es | No country availability, no country terminology (e.g. *droit foncier* in OHADA states) |
+| 8 | Client intake | Implemented, not jurisdiction-aware | `DirectoryInquiry` structured fields, notice, drafts | No matter jurisdiction, no country/service intake templates |
+| 9 | Attorney matching | **Missing** | Triage suggests an area only | Eligibility layer + ranking + explanations |
+| 10 | Consultation booking | Implemented | scheduling app, location choice | Eligibility not checked before booking |
+| 11 | Client portal | Implemented | matters, documents, messages, invoices, notifications | — |
+| 12 | Attorney dashboard | Implemented | dashboard, tasks, schedule, billing | No matching inbox |
+| 13 | Legal knowledge base (public law) | **Missing** | RAG only over a matter's own documents | Public-source corpus with jurisdiction metadata |
+| 14 | AI/RAG | Implemented (matter scope) | Claude citations, eval suite, triage | No jurisdiction metadata/filters; no "clarify jurisdiction" behavior |
+| 15 | Multi-language | Implemented en/fr/es UI | catalogs typed; reference data localized | Server-generated text (emails, explanations) English |
+| 16 | MySQL models | Consistent | UUID PKs, tenant indexes | City strings instead of stable IDs |
+| 17 | APIs | Consistent DRF conventions | `/api/v1/...` | Need division/city/matching endpoints |
+| 18 | Admin | Django admin | countries, credentials, inquiries | No geo dataset import, no matching rules |
+
+## 3. Key design decisions
+
+1. **Separate five concepts**, each with its own data — never inferred from one another:
+   physical office location (`ProfessionalOffice.city`), service area (`ServiceArea`), legal
+   authorization (VERIFIED `ProfessionalCredential` → `Jurisdiction`), matter jurisdiction
+   (chosen in intake), and UI language (profile).
+2. **Geography is data, not code.** `Country.search_hierarchy` (e.g. `["STATE","CITY"]` for US,
+   `["CITY"]` for CM, `["DEPARTMENT","CITY"]` for FR, `["PROVINCE","CITY"]` for CA) + a single
+   `AdministrativeDivision` tree. The full internal tree (CM regions→departments, FR
+   regions→departments) is stored even when the UI skips levels.
+3. **Reuse `Jurisdiction` for legal authority** (where law/licensing applies) and add
+   `AdministrativeDivision`/`City` for *places*. A division can point to its legal
+   `Jurisdiction` when they coincide (US states, CA provinces) — no duplication.
+4. **Matching = deterministic gate, then ranking.** AI can reorder eligible candidates and
+   explain; it can never add one.
+
+## 4. Proposed database changes (all additive, MySQL, reversible)
+
+| Table | Purpose | Notes |
+|---|---|---|
+| `jurisdictions_country` + `search_hierarchy` JSON, `division_label` translations | per-country UI hierarchy | data migration fills US/CM/FR/CA, defaults `["CITY"]` |
+| `jurisdictions_administrativedivision` (id, country, parent, level, code, name, translations, legal_jurisdiction FK null) | states/provinces/regions/departments/districts | unique (country, code); index (country, parent, level) |
+| `jurisdictions_city` (id, country, division FK, name, ascii_name, population, lat/lng, is_active) | stable city IDs; same name in different regions allowed | index (country, ascii_name), (division); seeded for launch countries only (top cities), importable from GeoNames CSV via management command |
+| `professionals_professionaloffice` (professional or organization, city FK, address, is_primary, offers_in_person) | multiple offices without duplicating records | replaces free-text `public_location` for search; text kept for display/back-compat |
+| `professionals_servicearea` (professional, country, division null, city null, remote_ok) | where services are offered | — |
+| `professionals_practiceareacountry` (practice_area, country, is_available, local_name translations, intake_template FK) | country availability + terminology on the **one** global taxonomy | IDs/codes unchanged |
+| `professionals_intaketemplate` (country null, practice_area null, version, questions JSON schema) | jurisdiction-aware questions | most-specific match wins (country+area → area → default) |
+| `professionals_directoryinquiry` + `matter_country`, `matter_jurisdiction` FK, `city` FK, `answers` JSON, `template_version` | intake captures governing jurisdiction separately | nullable, back-compatible |
+| `professionals_matchrequest` / `matchresult` (request context, eligible ids, excluded-with-reason, rank, explanation, model, created_at) | auditable matching | retention policy configurable |
+| `ai_legalsource` / `ai_legalsourcechunk` (country, jurisdiction, practice area, document type, source URL, licence, published/retrieved_at, version) | public legal corpus, separate from tenant documents | never mixed with matter chunks in one query |
+| `accounts_userprofile` + `search_preferences` JSON | saved country/city/area preferences (explicit save only) | — |
+
+Each migration ships with: data validation (unique codes, parent in same country), tests, and
+a no-op/delete reverse.
+
+## 5. Shared country context
+
+`SearchContext` (frontend, `lib/search-context.tsx`): `{country, divisions[], city, matterJurisdiction,
+practiceArea, language, professionalKind}`, stored in `sessionStorage` for visitors, saved to
+`profile.search_preferences` only on an explicit "Save my preferences". Rules: changing country
+clears divisions/city/matter jurisdiction and any practice area unavailable in that country;
+never changes the UI language; never writes residence or authorization. Consumers: home search,
+directory, services, intake, matching, AI panel filters. Also mirrored in the URL
+(`/directory?country=CM&city=…`) so links are shareable.
+
+## 6. Dynamic search architecture
+
+- `GET /api/v1/jurisdictions/countries/<code>/` → hierarchy config + localized level labels.
+- `GET /api/v1/jurisdictions/divisions/?country=FR&level=DEPARTMENT&parent=…` (paginated).
+- `GET /api/v1/jurisdictions/cities/?country=CM&division=…&q=dou` → autocomplete, max 20 rows;
+  never a full city list.
+- Directory gains `division`, `city`, `mode=professionals|firms`, `licensed_in`, `consultation=
+  virtual|in_person` filters; matches offices *and* service areas; country-level search works
+  with no city. New `GET /api/v1/professionals/firms/` (firm cards with office list and team
+  count) reuses the same filters.
+- UI: `<LocationPicker country>` renders the configured levels (US: State→City, CM: City,
+  FR: Département→Ville, CA: Province→City) with accessible comboboxes.
+
+## 7. Matching architecture
+
+`POST /api/v1/professionals/match/` with `{country, matter_jurisdiction, city?, practice_area?,
+description, language?, consultation?}` (authenticated, throttled).
+
+- **Layer A (deterministic, SQL):** active listing; org active and country AVAILABLE/BETA;
+  practice area offered; professional type allowed in that country/legal system; a VERIFIED,
+  unexpired credential whose jurisdiction covers `matter_jurisdiction` (same jurisdiction or an
+  ancestor that confers authority, configurable per country, e.g. national bar in CM/FR, state
+  bar in US); not conflicted (name screen against the firm, using the same `conflicts.py` logic
+  but only *yes/no*, never revealing the firm's data). Each exclusion recorded with a reason code.
+- **Layer B (ranking):** deterministic score (area match, language, distance/same city,
+  availability within 14 days, virtual option, experience) → optional Claude re-rank of the top
+  N eligible candidates only, given *public profile fields* and the user's description, returning
+  an order + one-sentence explanation per candidate via a strict JSON schema whose enum is the
+  eligible id list (so it cannot invent anyone). Fallback to the deterministic order on any error.
+- Results show "why recommended" and never display unverified credentials as verified.
+
+## 8. Country-aware intake
+
+Templates resolved by (country, practice area): e.g. US-TX family → county, children's state
+of residence; CM family → civil vs customary marriage, regime matrimonial; FR family →
+*régime matrimonial*, *juge aux affaires familiales*. Questions are JSON-schema driven
+(conditional fields, multi-step), answers stored on the inquiry, reused by triage and matching so
+nothing is asked twice. Requires a qualified lawyer per country to review question content
+before launch (flagged in admin as "unreviewed").
+
+## 9. Country-aware legal AI
+
+- Public corpus (`LegalSource`) ingested only from sources whose licence permits it, with
+  country/jurisdiction/practice-area/type metadata and retrieval date.
+- Retrieval: tenant matter chunks (existing gate, unchanged) **plus**, when the user selected a
+  matter jurisdiction, `LegalSource` chunks filtered to that jurisdiction and its ancestors
+  (Texas → Texas + US federal; Cameroon → CM + OHADA). Location chosen for lawyer search is never
+  used as the legal jurisdiction.
+- If no jurisdiction is set and the question is jurisdiction-dependent, the assistant asks for
+  it instead of answering (prompted + tested in the eval suite).
+- Eval suite extended: jurisdiction filtering, refusal to cite absent authorities, cross-tenant
+  leakage (existing), freshness metadata present.
+
+## 10. Prioritized roadmap
+
+| Phase | Scope | Size | Depends on |
+|---|---|---|---|
+| G1 | Divisions + cities models, hierarchy config, seed US/CA/FR/CM (+ import command), APIs with autocomplete | M | — |
+| G2 | Shared SearchContext + LocationPicker; directory/widget/settings use it (removes US hard-coding); country-level search | M | G1 |
+| G3 | Offices + service areas (multi-location), law-firm search mode and firm profile | M | G1 |
+| G4 | Country availability/terminology for practice areas; services page filtered by country | S | G2 |
+| G5 | Matching: Layer A eligibility + deterministic ranking + audit tables + UI; Layer B Claude re-rank | L | G3, G4 |
+| G6 | Jurisdiction-aware intake templates + matter jurisdiction on inquiries and bookings | M | G4 |
+| G7 | Legal-source corpus + jurisdiction-filtered retrieval + clarify-jurisdiction behavior + evals | L | G6 |
+| G8 | Admin: dataset import, hierarchy config, matching rules, intake template review; localization of server-generated text | M | all |
+
+Tests required by the brief map to phases: 1–6, 17 → G1/G2; 7–8 → G3; 9–10 → G5; 11 → G4;
+12 → already covered + G2; 13 → G6; 14–15 → G7; 16 → existing + G7; 18 → full regression each
+phase.
+
+## 11. Risks, dependencies and acceptance criteria
+
+- **Geographic data licensing:** GeoNames (CC BY 4.0) is suitable for cities; attribution
+  required. Official division codes: INSEE (FR), Statistics Canada, INS Cameroon.
+- **Legal review required before launch per country:** lawyer advertising/directory rules,
+  who may practise where (cross-border, OHADA, Canadian inter-provincial mobility), intake
+  question content, data-protection rules for intake data (GDPR for FR/EU; Cameroon's
+  recent personal-data protection law; Canadian PIPEDA/Quebec Law 25 — to be confirmed by counsel), and whether AI ranking of
+  lawyers is permitted.
+- **Licensing of legal texts** for the public corpus — ingest only openly licensed sources.
+- **Performance:** city autocomplete must stay indexed (`country, ascii_name` prefix);
+  directory joins across offices/service areas need `distinct()` + indexes; measured with the
+  existing performance-baseline test.
+- **Acceptance (per phase):** the brief's Definition of Done, plus — no unverified credential ever
+  shown as verified; no ineligible professional in match results (property-tested); country
+  change never alters UI language; every migration reversible and tested on a copy of the dev DB.
+
+## 12. Progress — phases G1 and G2 (2026-11-29)
+
+Backend: 220 tests pass (14 new), ruff + mypy + migration check clean. Frontend: tsc, eslint,
+11 new `node --test` logic tests (`npm test`, now also in CI) and `next build` pass.
+
+**G1 — geography data and APIs (done)**
+- `Country.search_levels` / `division_levels`; `AdministrativeDivision` (tree, optional link to
+  a legal `Jurisdiction`) and `City` (stable ids, same-name cities distinct, accent-folded search).
+- Seed (`jurisdictions/0007`): US 50 states + DC (linked to existing `US-XX` jurisdictions) and 138
+  cities; Canada 13 provinces/territories with new `CA-XX` provincial jurisdictions (law societies
+  license per province) and main cities; France 18 regions, 101 departments, 47 cities;
+  Cameroon 10 regions, the departments of 17 main cities; main cities of the other demo countries.
+- `GET jurisdictions/divisions/?country&level&parent`, `GET jurisdictions/cities/?country&division&q`
+  (≤20 rows, prefix-then-substring, accent-insensitive), `GET jurisdictions/cities/<id>/`.
+- `LegalProfessional.city` (place for search; `public_location` kept for display). Backfill linked
+  358 of 358 existing listings. Profile edits reject a city outside the firm's country.
+- Directory: `division` (id or code, includes descendants — a French region finds its
+  departments' cities) and `city` filters; legacy US listings without a city still match their
+  state; country-level search needs no city.
+- `python manage.py import_geonames` loads any country's full city list from local GeoNames dumps
+  (CC BY 4.0 — attribution "Geographic data © GeoNames" must be shown wherever imported data is
+  displayed), adopting seeded rows instead of duplicating them.
+
+**G2 — shared country context (done)**
+- `lib/search-context-logic.ts` (pure, tested) + `SearchContextProvider`: country → divisions →
+  city, practice area, kind. Changing country clears divisions, city and matter jurisdiction and
+  never touches the interface language. Visitors: sessionStorage; signed-in users: explicit "Save as
+  my default search" → `profile.search_preferences` (validated server-side; never changes the
+  profile country or language). A shared link wins over stored preferences.
+- `LocationPicker` renders each country's configured levels (US State → City, CA Province → City,
+  FR Département → Ville, CM direct city) with an accessible city combobox.
+- Directory, home search widget and Settings no longer hard-code US states. Settings offers the
+  firm country's jurisdictions (states/provinces where licensing is sub-national, otherwise
+  national) separately from the city.
+
+**Not yet:** services/intake/AI consumers of the context (G4, G6, G7), multiple offices and firm
+search (G3). Not verified in a browser — checked by build, lint and tests only.

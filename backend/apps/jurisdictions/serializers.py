@@ -60,6 +60,8 @@ class CountrySerializer(serializers.ModelSerializer):
             "supranational_bodies",
             "professional_title",
             "bar_authority",
+            "search_levels",
+            "division_levels",
         )
 
     def get_official_languages(self, country: Country) -> list[str]:
@@ -72,3 +74,43 @@ class WaitlistJoinSerializer(serializers.Serializer):
     organization_name = serializers.CharField(max_length=255, required=False, allow_blank=True)
     organization_type = serializers.CharField(max_length=32, required=False, allow_blank=True)
     language = serializers.CharField(max_length=8, required=False, allow_blank=True)
+
+
+class DivisionSerializer(serializers.Serializer):
+    """Localized place below country level (`context["language"]`)."""
+
+    id = serializers.UUIDField()
+    code = serializers.CharField()
+    level = serializers.CharField()
+    name = serializers.SerializerMethodField()
+    parent_id = serializers.UUIDField(allow_null=True)
+
+    def get_name(self, division) -> str:
+        from .geography import localized
+
+        return localized(division, self.context.get("language", "en"))
+
+
+class CitySerializer(serializers.Serializer):
+    id = serializers.UUIDField()
+    country = serializers.CharField(source="country_id")
+    name = serializers.SerializerMethodField()
+    division_id = serializers.UUIDField(allow_null=True)
+    path = serializers.SerializerMethodField()
+    population = serializers.IntegerField(allow_null=True)
+
+    def get_name(self, city) -> str:
+        from .geography import localized
+
+        return localized(city, self.context.get("language", "en"))
+
+    def get_path(self, city) -> list[dict]:
+        """Containing divisions, outermost first — lets the UI label "Lyon, Rhône" and restore
+        a picker from a saved city without extra requests."""
+        from .geography import city_path, localized
+
+        language = self.context.get("language", "en")
+        return [
+            {"id": str(d.id), "code": d.code, "level": d.level, "name": localized(d, language)}
+            for d in city_path(city)
+        ]

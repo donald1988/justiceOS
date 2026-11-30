@@ -18,9 +18,7 @@ def is_walled_off(*, membership, matter: Matter) -> bool:
     ).exists()
 
 
-def bulk_matter_access(
-    *, membership, matter_ids: Iterable[uuid.UUID]
-) -> dict[uuid.UUID, bool]:
+def bulk_matter_access(*, membership, matter_ids: Iterable[uuid.UUID]) -> dict[uuid.UUID, bool]:
     """Same precedence as has_matter_access, batched to avoid N+1 queries when listing matters."""
     matter_ids = list(matter_ids)
     if membership is None or not matter_ids:

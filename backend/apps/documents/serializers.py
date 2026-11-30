@@ -1,6 +1,8 @@
+from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import serializers
 
 from .models import Document, DocumentTemplate, DocumentVersion
+from .validation import validate_upload
 
 
 class DocumentVersionSerializer(serializers.ModelSerializer):
@@ -52,6 +54,15 @@ class DocumentUploadSerializer(serializers.Serializer):
     )
     file = serializers.FileField()
 
+    def validate_file(self, uploaded_file):
+        head = uploaded_file.read(16)
+        uploaded_file.seek(0)
+        try:
+            validate_upload(filename=uploaded_file.name, size=uploaded_file.size, head=head)
+        except DjangoValidationError as error:
+            raise serializers.ValidationError(error.messages) from error
+        return uploaded_file
+
 
 class DocumentShareSerializer(serializers.Serializer):
     client_id = serializers.UUIDField()
@@ -81,7 +92,9 @@ class DocumentTemplateCreateSerializer(serializers.Serializer):
     category = serializers.ChoiceField(
         choices=Document.Category.choices, default=Document.Category.OTHER
     )
-    description = serializers.CharField(max_length=500, required=False, allow_blank=True, default="")
+    description = serializers.CharField(
+        max_length=500, required=False, allow_blank=True, default=""
+    )
     practice_area_id = serializers.UUIDField(required=False, allow_null=True)
     body_text = serializers.CharField()
 

@@ -16,6 +16,7 @@ from .models import (
     Matter,
     MatterAssignment,
     MatterMessage,
+    MatterParticipant,
     MatterPermission,
     TemporaryAccessGrant,
 )
@@ -241,4 +242,50 @@ def post_matter_message(
         actor_id=author.id,
         payload={"matter_id": str(matter.id), "author_is_client": author_is_client},
     )
+    _notify_message(
+        matter=matter, message=message, author=author, author_is_client=author_is_client
+    )
     return message
+
+
+def _notify_message(*, matter: Matter, message: MatterMessage, author, author_is_client: bool):
+    """The other side of the thread: assigned firm members (minus walled-off ones) for a client
+    message; portal users of portal-visible participants for a firm message. No message body
+    is copied into the notice."""
+    from apps.clients.models import ClientPortalAccess
+    from apps.notifications.services import notify_users
+
+    if author_is_client:
+        walled = EthicalWallMembership.objects.filter(
+            ethical_wall__matter=matter, ethical_wall__is_active=True
+        ).values_list("membership_id", flat=True)
+        memberships = MatterAssignment.objects.filter(matter=matter, is_active=True).exclude(
+            membership_id__in=walled
+        )
+        user_ids = set(memberships.values_list("membership__user_id", flat=True))
+        if matter.lead_lawyer_id and matter.lead_lawyer_id not in set(walled):
+            user_ids.add(matter.lead_lawyer.user_id)
+        link = f"/matters/{matter.id}"
+    else:
+        client_ids = MatterParticipant.objects.filter(
+            matter=matter, is_portal_visible=True
+        ).values_list("client_id", flat=True)
+        user_ids = set(
+            ClientPortalAccess.objects.filter(client_id__in=client_ids, is_active=True).values_list(
+                "user_id", flat=True
+            )
+        )
+        first_client = matter.client_id
+        link = f"/portal/clients/{first_client}/matters/{matter.id}"
+    user_ids.discard(author.id)
+    author_name = f"{author.first_name} {author.last_name}".strip() or "Someone"
+    notify_users(
+        user_ids=user_ids,
+        organization_id=matter.organization_id,
+        kind="MESSAGE_RECEIVED",
+        params={"author": author_name, "matter": matter.title},
+        title=f"New message from {author_name} on {matter.title}",
+        link=link,
+        resource_type="matter_message",
+        resource_id=message.id,
+    )

@@ -4,6 +4,7 @@ from celery import shared_task
 from django.utils import timezone
 
 from apps.accounts.tasks import send_email_task
+from apps.notifications.models import Notification
 
 from .services import archive_past_due_court_events, due_reminders
 
@@ -21,6 +22,17 @@ def dispatch_due_reminders() -> int:
                 f"'{deadline.title}' for matter {deadline.matter.matter_number} "
                 f"is due at {deadline.due_at.isoformat()}."
             ),
+        )
+        Notification.objects.create(
+            recipient_id=deadline.matter.lead_lawyer.user_id,
+            organization_id=deadline.matter.organization_id,
+            kind=Notification.Kind.DEADLINE_REMINDER,
+            params={"title": deadline.title, "due": deadline.due_at.isoformat()},
+            title=f"Deadline reminder: {deadline.title}",
+            body=deadline.matter.matter_number,
+            link=f"/matters/{deadline.matter_id}",
+            resource_type="deadline",
+            resource_id=deadline.id,
         )
         reminder.sent_at = timezone.now()
         reminder.save(update_fields=["sent_at"])

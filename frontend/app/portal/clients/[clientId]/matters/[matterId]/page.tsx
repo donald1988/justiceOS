@@ -5,11 +5,13 @@ import { useQuery } from "@tanstack/react-query";
 import { Download, FileText } from "lucide-react";
 
 import { apiRequest } from "@/lib/api-client";
+import { useI18n } from "@/lib/i18n";
 import type { PortalDocument, PortalMatter } from "@/lib/types";
 import MessagesPanel from "@/components/messages-panel";
 
 export default function PortalMatterDetailPage() {
   const params = useParams<{ clientId: string; matterId: string }>();
+  const { t, tEnum } = useI18n();
   const matterQuery = useQuery({
     queryKey: ["portal-matter", params.clientId, params.matterId],
     queryFn: () =>
@@ -26,8 +28,8 @@ export default function PortalMatterDetailPage() {
   const matter = matterQuery.data;
   const documents = documentsQuery.data ?? [];
 
-  if (matterQuery.isLoading) return <p className="empty-state">Loading matter...</p>;
-  if (matterQuery.isError || !matter) return <p className="empty-state">Matter not found.</p>;
+  if (matterQuery.isLoading) return <p className="empty-state">{t("ws.loadingMatter")}</p>;
+  if (matterQuery.isError || !matter) return <p className="empty-state">{t("ws.matterNotFound")}</p>;
 
   return (
     <>
@@ -36,17 +38,18 @@ export default function PortalMatterDetailPage() {
           <p className="eyebrow">{matter.matter_number}</p>
           <h1>{matter.title}</h1>
           <p className="subtle">
-            {matter.status} <b>&middot;</b> {matter.practice_area ?? "General practice"}
+            {tEnum("matterStatus", matter.status)} <b>&middot;</b>{" "}
+            {matter.practice_area ?? t("portal.generalPractice")}
           </p>
         </div>
       </section>
 
       <section className="panel matters-panel">
         <div className="panel-heading">
-          <h2>Shared documents</h2>
+          <h2>{t("portal.sharedDocs")}</h2>
         </div>
         <div className="matter-list">
-          {documents.length === 0 && <p className="empty-state">No documents have been shared for this matter yet.</p>}
+          {documents.length === 0 && <p className="empty-state">{t("portal.noDocs")}</p>}
           {documents.map((document) => (
             <article className="matter-row" key={document.id}>
               <span className="matter-status" aria-hidden="true" />
@@ -55,7 +58,7 @@ export default function PortalMatterDetailPage() {
                   <FileText size={14} aria-hidden="true" /> {document.title}
                 </strong>
                 <span>
-                  {document.category}
+                  {tEnum("docCategory", document.category)}
                   {document.latest_version && (
                     <>
                       {" "}
@@ -68,7 +71,7 @@ export default function PortalMatterDetailPage() {
                 <a
                   className="small-button"
                   href={`/api/v1/client-portal/clients/${params.clientId}/documents/${document.id}/download/`}
-                  title="Download"
+                  title={t("ws.download")}
                 >
                   <Download size={14} aria-hidden="true" />
                 </a>
@@ -80,7 +83,7 @@ export default function PortalMatterDetailPage() {
 
       <MessagesPanel
         apiPath={`/api/v1/client-portal/clients/${params.clientId}/matters/${params.matterId}/messages/`}
-        placeholder="Ask your lawyer a question about this matter..."
+        placeholder={t("portal.messagePlaceholder")}
         queryKey={["portal-matter-messages", params.clientId, params.matterId]}
         viewerIsClient
       />

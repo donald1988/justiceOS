@@ -78,6 +78,7 @@ class ProfileView(APIView):
                 language=data.get("language"),
                 timezone_name=data.get("timezone"),
                 display_name=data.get("display_name"),
+                search_preferences=data.get("search_preferences"),
             )
         except ValidationError as error:
             return Response({"detail": error.messages}, status=status.HTTP_400_BAD_REQUEST)

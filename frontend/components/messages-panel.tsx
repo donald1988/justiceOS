@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Send } from "lucide-react";
 
 import { apiRequest, ApiError, formatApiErrorDetail } from "@/lib/api-client";
+import { useI18n } from "@/lib/i18n";
 import type { MatterMessage } from "@/lib/types";
 
 /** A matter's private message thread. Shared by the firm-side and client-portal matter
@@ -13,7 +14,7 @@ export default function MessagesPanel({
   apiPath,
   queryKey,
   viewerIsClient,
-  placeholder = "Type a message...",
+  placeholder,
 }: {
   apiPath: string;
   queryKey: unknown[];
@@ -21,6 +22,7 @@ export default function MessagesPanel({
   placeholder?: string;
 }) {
   const queryClient = useQueryClient();
+  const { t } = useI18n();
   const [body, setBody] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [isSending, setIsSending] = useState(false);
@@ -49,7 +51,7 @@ export default function MessagesPanel({
       setError(
         submitError instanceof ApiError
           ? formatApiErrorDetail(submitError.detail)
-          : "Could not send message."
+          : t("msg.failed")
       );
     } finally {
       setIsSending(false);
@@ -60,14 +62,14 @@ export default function MessagesPanel({
     <section className="panel matters-panel chat-panel">
       <div className="panel-heading">
         <div>
-          <p className="eyebrow">Secure messages</p>
-          <h2>Ask your {viewerIsClient ? "lawyer" : "client"}</h2>
+          <p className="eyebrow">{t("msg.eyebrow")}</p>
+          <h2>{viewerIsClient ? t("msg.askLawyer") : t("msg.askClient")}</h2>
         </div>
       </div>
 
       <div className="chat-thread">
         {messages.length === 0 && (
-          <p className="empty-state">No messages yet. Send one below.</p>
+          <p className="empty-state">{t("msg.empty")}</p>
         )}
         {messages.map((message) => {
           const isMine = message.author_is_client === viewerIsClient;
@@ -85,17 +87,17 @@ export default function MessagesPanel({
 
       <form className="chat-composer" onSubmit={handleSend}>
         <label className="sr-only" htmlFor="message-body">
-          Message
+          {t("msg.label")}
         </label>
         <input
           className="text-input"
           id="message-body"
           onChange={(event) => setBody(event.target.value)}
-          placeholder={placeholder}
+          placeholder={placeholder ?? t("msg.placeholder")}
           value={body}
         />
         <button className="new-button" disabled={isSending} type="submit">
-          <Send size={16} aria-hidden="true" /> {isSending ? "Sending..." : "Send"}
+          <Send size={16} aria-hidden="true" /> {isSending ? t("msg.sending") : t("msg.send")}
         </button>
       </form>
       {error && <p className="field-error chat-error">{error}</p>}

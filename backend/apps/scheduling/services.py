@@ -436,6 +436,19 @@ def book_consultation(
             ),
         )
     )
+    from apps.notifications.services import notify_users
+
+    booked = {"name": name, "when": when_host, "location": location_label}
+    notify_users(
+        user_ids=[host.user_id],
+        organization_id=host.organization_id,
+        kind="BOOKING_CREATED",
+        params=booked,
+        title=f"New consultation booked: {name}, {when_host}",
+        link="/schedule",
+        resource_type="consultation_booking",
+        resource_id=booking.id,
+    )
     record_audit_event(
         action="scheduling.consultation_booked",
         resource_type="consultation_booking",
@@ -533,6 +546,19 @@ def cancel_booking(
             subject=f"Consultation cancelled: {when}",
             body=f"The consultation on {when} was cancelled. {reason}".strip(),
         )
+    )
+    from apps.notifications.services import notify_users
+
+    notify_users(
+        user_ids=[booking.host.user_id if by_client else booking.requested_by_id],
+        organization_id=booking.organization_id,
+        kind="BOOKING_CANCELLED",
+        params={"when": when},
+        title=f"Consultation cancelled: {when}",
+        body=reason[:500],
+        link="/schedule" if by_client else "/portal",
+        resource_type="consultation_booking",
+        resource_id=booking.id,
     )
     record_audit_event(
         action="scheduling.consultation_cancelled",

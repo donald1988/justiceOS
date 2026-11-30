@@ -5,10 +5,12 @@ import { useQuery } from "@tanstack/react-query";
 import { ChevronRight, Building2 } from "lucide-react";
 
 import { apiRequest } from "@/lib/api-client";
+import { useI18n } from "@/lib/i18n";
 import MyConsultations from "@/components/my-consultations";
 import type { PortalClient } from "@/lib/types";
 
 export default function PortalHomePage() {
+  const { t } = useI18n();
   const clientsQuery = useQuery({
     queryKey: ["portal-clients"],
     queryFn: () => apiRequest<PortalClient[]>("/api/v1/client-portal/clients/"),
@@ -20,9 +22,9 @@ export default function PortalHomePage() {
     <>
       <section className="welcome-row">
         <div>
-          <p className="eyebrow">Welcome</p>
-          <h1>Your matters, in one place.</h1>
-          <p className="subtle">Select a client account to view its matters and shared documents.</p>
+          <p className="eyebrow">{t("portal.eyebrow")}</p>
+          <h1>{t("portal.title")}</h1>
+          <p className="subtle">{t("portal.lead")}</p>
         </div>
       </section>
 
@@ -30,11 +32,11 @@ export default function PortalHomePage() {
 
       <section className="panel matters-panel">
         <div className="panel-heading">
-          <h2>Linked accounts</h2>
+          <h2>{t("portal.linked")}</h2>
         </div>
         <div className="matter-list">
           {clientsQuery.isSuccess && clients.length === 0 && (
-            <p className="empty-state">No client accounts are linked to your login yet.</p>
+            <p className="empty-state">{t("portal.noLinked")}</p>
           )}
           {clients.map((client) => (
             <Link className="matter-row" href={`/portal/clients/${client.id}`} key={client.id}>

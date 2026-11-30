@@ -168,6 +168,37 @@ def get_or_create_profile(user: User) -> UserProfile:
 
 
 @transaction.atomic
+def clean_search_preferences(raw: dict) -> dict:
+    """Keeps only known keys whose values exist and are consistent with the chosen country."""
+    from apps.jurisdictions.models import AdministrativeDivision, City
+    from apps.professionals.models import PracticeArea
+
+    if not raw:
+        return {}
+    country = get_country(str(raw.get("country") or "")) if raw.get("country") else None
+    cleaned: dict = {}
+    if country is not None:
+        cleaned["country"] = country.code
+        divisions = raw.get("divisions") or {}
+        if isinstance(divisions, dict):
+            valid = {
+                str(division.id): division.level
+                for division in AdministrativeDivision.objects.filter(
+                    country=country, id__in=[str(v) for v in divisions.values()][:5]
+                )
+            }
+            cleaned["divisions"] = {level: division_id for division_id, level in valid.items()}
+        if city_id := raw.get("city"):
+            if City.objects.filter(id=str(city_id), country=country).exists():
+                cleaned["city"] = str(city_id)
+    if area := raw.get("practice_area"):
+        if PracticeArea.objects.filter(code=str(area), is_active=True).exists():
+            cleaned["practice_area"] = str(area)
+    if (kind := raw.get("kind")) in ("all", "professionals", "firms"):
+        cleaned["kind"] = kind
+    return cleaned
+
+
 def update_user_profile(
     *,
     user: User,
@@ -175,9 +206,13 @@ def update_user_profile(
     language: str | None = None,
     timezone_name: str | None = None,
     display_name: str | None = None,
+    search_preferences: dict | None = None,
 ) -> UserProfile:
     profile = get_or_create_profile(user)
     changed: list[str] = []
+    if search_preferences is not None:
+        profile.search_preferences = clean_search_preferences(search_preferences)
+        changed.append("search_preferences")
     if country is not None:
         profile.country = get_country(country) if country else None
         changed.append("country")

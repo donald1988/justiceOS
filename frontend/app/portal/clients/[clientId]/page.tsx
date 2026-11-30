@@ -6,10 +6,13 @@ import { useQuery } from "@tanstack/react-query";
 import { ChevronRight, FolderKanban } from "lucide-react";
 
 import { apiRequest } from "@/lib/api-client";
+import { useI18n } from "@/lib/i18n";
+import PortalInvoices from "@/components/portal-invoices";
 import type { PortalMatter } from "@/lib/types";
 
 export default function PortalClientMattersPage() {
   const params = useParams<{ clientId: string }>();
+  const { t, tEnum } = useI18n();
   const mattersQuery = useQuery({
     queryKey: ["portal-matters", params.clientId],
     queryFn: () => apiRequest<PortalMatter[]>(`/api/v1/client-portal/clients/${params.clientId}/matters/`),
@@ -21,18 +24,18 @@ export default function PortalClientMattersPage() {
     <>
       <section className="welcome-row">
         <div>
-          <p className="eyebrow">Your matters</p>
-          <h1>Matters shared with you</h1>
+          <p className="eyebrow">{t("portal.mattersEyebrow")}</p>
+          <h1>{t("portal.mattersTitle")}</h1>
         </div>
       </section>
 
       <section className="panel matters-panel">
         <div className="panel-heading">
-          <h2>Matters</h2>
+          <h2>{t("portal.matters")}</h2>
         </div>
         <div className="matter-list">
           {mattersQuery.isSuccess && matters.length === 0 && (
-            <p className="empty-state">No matters have been shared with you yet.</p>
+            <p className="empty-state">{t("portal.noMatters")}</p>
           )}
           {matters.map((matter) => (
             <Link
@@ -46,7 +49,7 @@ export default function PortalClientMattersPage() {
                   <FolderKanban size={14} aria-hidden="true" /> {matter.title}
                 </strong>
                 <span>
-                  {matter.matter_number} <b>&middot;</b> {matter.stage || matter.status}
+                  {matter.matter_number} <b>&middot;</b> {matter.stage || tEnum("matterStatus", matter.status)}
                 </span>
               </div>
               <ChevronRight className="row-arrow" size={17} aria-hidden="true" />
@@ -54,6 +57,8 @@ export default function PortalClientMattersPage() {
           ))}
         </div>
       </section>
+
+      <PortalInvoices clientId={params.clientId} />
     </>
   );
 }

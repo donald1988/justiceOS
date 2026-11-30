@@ -36,9 +36,7 @@ def current_subscription(*, organization: Organization) -> OrganizationSubscript
 
 
 def seat_usage(*, organization: Organization) -> int:
-    return OrganizationMembership.objects.filter(
-        organization=organization, is_active=True
-    ).count()
+    return OrganizationMembership.objects.filter(organization=organization, is_active=True).count()
 
 
 def _seats_consumed(*, organization: Organization) -> int:

@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlarmClock } from "lucide-react";
 
 import { apiRequest, ApiError, formatApiErrorDetail } from "@/lib/api-client";
+import { useI18n } from "@/lib/i18n";
 import type { Deadline } from "@/lib/types";
 
 const SOURCES: Deadline["source"][] = [
@@ -21,12 +22,12 @@ function minDateTimeLocal(): string {
   return now.toISOString().slice(0, 16);
 }
 
-function formatDate(value: string): string {
-  return new Date(value).toLocaleDateString(undefined, { dateStyle: "medium" });
-}
 
 export default function DeadlinesPanel({ matterId }: { matterId: string }) {
   const queryClient = useQueryClient();
+  const { t, tEnum, language } = useI18n();
+  const formatDate = (value: string) =>
+    new Date(value).toLocaleDateString(language, { dateStyle: "medium" });
   const [title, setTitle] = useState("");
   const [dueAt, setDueAt] = useState("");
   const [source, setSource] = useState<Deadline["source"]>("MANUAL");
@@ -45,7 +46,7 @@ export default function DeadlinesPanel({ matterId }: { matterId: string }) {
   async function handleCreate(event: React.FormEvent) {
     event.preventDefault();
     if (!title.trim() || !dueAt) {
-      setError("A title and due date are required.");
+      setError(t("dl.required"));
       return;
     }
     setError(null);
@@ -58,7 +59,7 @@ export default function DeadlinesPanel({ matterId }: { matterId: string }) {
       setDueAt("");
       await refresh();
     } catch (submitError) {
-      setError(submitError instanceof ApiError ? formatApiErrorDetail(submitError.detail) : "Could not create deadline.");
+      setError(submitError instanceof ApiError ? formatApiErrorDetail(submitError.detail) : t("dl.createFailed"));
     }
   }
 
@@ -69,7 +70,7 @@ export default function DeadlinesPanel({ matterId }: { matterId: string }) {
       await apiRequest(`/api/v1/court-prep/deadlines/${deadlineId}/approve/`, { method: "POST", body: {} });
       await refresh();
     } catch (submitError) {
-      setError(submitError instanceof ApiError ? String(submitError.detail) : "Could not confirm deadline.");
+      setError(submitError instanceof ApiError ? String(submitError.detail) : t("dl.confirmFailed"));
     } finally {
       setApprovingId(null);
     }
@@ -81,26 +82,26 @@ export default function DeadlinesPanel({ matterId }: { matterId: string }) {
     <section className="panel calendar-panel">
       <div className="panel-heading">
         <div>
-          <p className="eyebrow">Deadlines</p>
-          <h2>Tracked dates</h2>
+          <p className="eyebrow">{t("dl.eyebrow")}</p>
+          <h2>{t("dl.title")}</h2>
         </div>
       </div>
 
       <div className="deadline-list">
-        {deadlines.length === 0 && <p className="empty-state">No deadlines tracked yet.</p>}
+        {deadlines.length === 0 && <p className="empty-state">{t("dl.empty")}</p>}
         {deadlines.map((deadline) => (
           <article className="deadline" key={deadline.id}>
             <div className="deadline-date">
               <b>{new Date(deadline.due_at).getDate()}</b>
-              <small>{new Date(deadline.due_at).toLocaleDateString(undefined, { month: "short" })}</small>
+              <small>{new Date(deadline.due_at).toLocaleDateString(language, { month: "short" })}</small>
             </div>
             <span>
               <strong>{deadline.title}</strong>
               <small>
-                {formatDate(deadline.due_at)} <b>&middot;</b> {deadline.source}
+                {formatDate(deadline.due_at)} <b>&middot;</b> {tEnum("deadlineSource", deadline.source)}
               </small>
               <span className={`status-pill ${deadline.is_confirmed ? "confirmed" : "unconfirmed"}`}>
-                {deadline.is_confirmed ? "Confirmed" : "Needs confirmation"}
+                {deadline.is_confirmed ? t("dl.confirmed") : t("dl.needsConfirmation")}
               </span>
               {!deadline.is_confirmed && deadline.source === "AI_SUGGESTED" && (
                 <button
@@ -109,7 +110,7 @@ export default function DeadlinesPanel({ matterId }: { matterId: string }) {
                   onClick={() => handleApprove(deadline.id)}
                   type="button"
                 >
-                  Confirm deadline
+                  {t("dl.confirm")}
                 </button>
               )}
             </span>
@@ -119,18 +120,18 @@ export default function DeadlinesPanel({ matterId }: { matterId: string }) {
 
       <form className="simple-form" onSubmit={handleCreate}>
         <label className="field-label" htmlFor="deadline-title">
-          New deadline
+          {t("dl.new")}
         </label>
         <input
           className="text-input"
           id="deadline-title"
           onChange={(event) => setTitle(event.target.value)}
-          placeholder="e.g. Respond to discovery requests"
+          placeholder={t("dl.placeholder")}
           value={title}
         />
 
         <label className="field-label" htmlFor="deadline-due-at">
-          Due date
+          {t("dl.due")}
         </label>
         <input
           className="text-input"
@@ -142,7 +143,7 @@ export default function DeadlinesPanel({ matterId }: { matterId: string }) {
         />
 
         <label className="field-label" htmlFor="deadline-source">
-          Source
+          {t("dl.source")}
         </label>
         <select
           className="text-input"
@@ -152,7 +153,7 @@ export default function DeadlinesPanel({ matterId }: { matterId: string }) {
         >
           {SOURCES.map((sourceOption) => (
             <option key={sourceOption} value={sourceOption}>
-              {sourceOption}
+              {tEnum("deadlineSource", sourceOption)}
             </option>
           ))}
         </select>
@@ -160,7 +161,7 @@ export default function DeadlinesPanel({ matterId }: { matterId: string }) {
         {error && <p className="field-error">{error}</p>}
 
         <button className="new-button auth-submit" type="submit">
-          <AlarmClock size={16} aria-hidden="true" /> Add deadline
+          <AlarmClock size={16} aria-hidden="true" /> {t("dl.addButton")}
         </button>
       </form>
     </section>

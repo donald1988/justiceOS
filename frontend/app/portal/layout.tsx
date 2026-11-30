@@ -8,11 +8,15 @@ import { LogOut, ShieldCheck } from "lucide-react";
 
 import { apiRequest } from "@/lib/api-client";
 import { useSession } from "@/lib/session";
+import { LanguageSwitcher } from "@/components/region-fields";
+import NotificationBell from "@/components/notification-bell";
+import { useI18n } from "@/lib/i18n";
 
 export default function PortalLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const sessionQuery = useSession();
+  const { t } = useI18n();
 
   useEffect(() => {
     if (sessionQuery.isError) router.replace("/login");
@@ -25,7 +29,7 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
   }
 
   if (sessionQuery.isLoading) {
-    return <div className="loading-shell">Loading your portal...</div>;
+    return <div className="loading-shell">{t("portal.loading")}</div>;
   }
 
   const user = sessionQuery.data?.user;
@@ -33,14 +37,16 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
   return (
     <main className="portal-shell">
       <header className="portal-header">
-        <Link className="brand" href="/portal" aria-label="Client portal home">
-          <ShieldCheck size={20} aria-hidden="true" /> Client Portal
+        <Link className="brand" href="/portal" aria-label={t("portal.home")}>
+          <ShieldCheck size={20} aria-hidden="true" /> {t("portal.brand")}
         </Link>
         <div className="profile-card">
+          <NotificationBell />
+          <LanguageSwitcher persist />
           <span>
             <strong>{user ? `${user.first_name} ${user.last_name}`.trim() || user.email : ""}</strong>
           </span>
-          <button className="icon-button" onClick={handleSignOut} type="button" title="Sign out">
+          <button className="icon-button" onClick={handleSignOut} type="button" title={t("portal.signOut")} aria-label={t("portal.signOut")}>
             <LogOut size={16} aria-hidden="true" />
           </button>
         </div>

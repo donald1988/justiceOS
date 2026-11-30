@@ -36,7 +36,7 @@ from apps.jurisdictions.services import get_language, join_waitlist
 from apps.matters.services import create_matter
 from apps.organizations.models import Organization, OrganizationMembership, Role
 from apps.organizations.services import create_organization
-from apps.professionals.models import PracticeArea, ProfessionalType
+from apps.professionals.models import PracticeArea, ProfessionalCredential, ProfessionalType
 from apps.professionals.services import (
     create_legal_professional,
     set_practice_areas,
@@ -517,6 +517,7 @@ class Command(BaseCommand):
             for key in (
                 "firms",
                 "lawyers",
+                "verified credentials",
                 "clients",
                 "matters",
                 "court events",
@@ -595,6 +596,25 @@ class Command(BaseCommand):
                 is_public_listed=True,
             )
             stats["lawyers"] += 1
+
+            # A credential claim per lawyer; most are already reviewed so the directory
+            # shows a realistic mix of verified and pending listings (demo data only).
+            home = Country.objects.get(code=country)
+            verified = rng.random() < 0.7
+            ProfessionalCredential.objects.create(
+                legal_professional=professional,
+                credential_type=ProfessionalCredential.CredentialType.BAR_ADMISSION,
+                jurisdiction_label=home.english_name,
+                issuing_authority=home.bar_authority,
+                identifier=f"DEMO-{country}-{rng.randint(10000, 99999)}",
+                status=(
+                    ProfessionalCredential.Status.VERIFIED
+                    if verified
+                    else ProfessionalCredential.Status.PENDING
+                ),
+                verified_at=timezone.now() if verified else None,
+            )
+            stats["verified credentials"] += int(verified)
 
             # Online booking with a realistic mix of meeting options and settings.
             profile = get_or_create_scheduling_profile(membership)

@@ -45,6 +45,7 @@ INSTALLED_APPS = [
     "apps.billing.apps.BillingConfig",
     "apps.attention.apps.AttentionConfig",
     "apps.scheduling.apps.SchedulingConfig",
+    "apps.notifications.apps.NotificationsConfig",
 ]
 
 MIDDLEWARE = [
@@ -125,6 +126,9 @@ STATIC_URL = "/static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
 MEDIA_URL = "/media/"
 MEDIA_ROOT = os.getenv("DOCUMENT_STORAGE_ROOT", str(BASE_DIR / "media"))
+# Per-file ceiling for document uploads (apps/documents/validation.py). Uploads above
+# FILE_UPLOAD_MAX_MEMORY_SIZE (Django default 2.5 MB) are streamed to a temp file, not RAM.
+DOCUMENT_MAX_UPLOAD_MB = int(os.getenv("DOCUMENT_MAX_UPLOAD_MB", "25"))
 EMAIL_BACKEND = os.getenv("EMAIL_BACKEND", "django.core.mail.backends.console.EmailBackend")
 DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL", "no-reply@justiceos.local")
 
@@ -193,6 +197,8 @@ AI_ANTHROPIC_EFFORT = os.getenv("AI_ANTHROPIC_EFFORT", "high")
 AI_ANTHROPIC_MAX_TOKENS = int(os.getenv("AI_ANTHROPIC_MAX_TOKENS", "16000"))
 AI_ANTHROPIC_TIMEOUT_SECONDS = float(os.getenv("AI_ANTHROPIC_TIMEOUT_SECONDS", "120"))
 # Server-side refusal fallback (re-runs a declined request on a fallback model, same call).
+AI_ANTHROPIC_TRIAGE_MODEL = os.getenv("AI_ANTHROPIC_TRIAGE_MODEL", "claude-sonnet-5-5")
+AI_ANTHROPIC_TRIAGE_EFFORT = os.getenv("AI_ANTHROPIC_TRIAGE_EFFORT", "medium")
 AI_ANTHROPIC_FALLBACKS = os.getenv("AI_ANTHROPIC_FALLBACKS", "true").lower() == "true"
 
 LOGGING = build_logging(debug=DEBUG)

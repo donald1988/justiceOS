@@ -1,5 +1,6 @@
 from rest_framework import serializers
 
+from apps.jurisdictions.models import Jurisdiction
 from apps.jurisdictions.serializers import JurisdictionSerializer
 from apps.jurisdictions.services import localized_name
 
@@ -42,6 +43,43 @@ class PracticeAreaSerializer(_LocalizedNameMixin, serializers.ModelSerializer):
         fields = ("id", "code", "display_name")
 
 
+class ServiceGuideSerializer(_LocalizedNameMixin, serializers.ModelSerializer):
+    """Public Legal Services page: general guide content, localized when a translation exists.
+    `listed_professionals` comes from the view's annotation."""
+
+    display_name = serializers.SerializerMethodField()
+    summary = serializers.SerializerMethodField()
+    typical_matters = serializers.SerializerMethodField()
+    preparation_checklist = serializers.SerializerMethodField()
+    listed_professionals = serializers.IntegerField(read_only=True, default=0)
+
+    class Meta:
+        model = PracticeArea
+        fields = (
+            "id",
+            "code",
+            "display_name",
+            "summary",
+            "typical_matters",
+            "preparation_checklist",
+            "listed_professionals",
+        )
+
+    def _guide(self, area: PracticeArea, key: str):
+        language = self.context.get("language", "en")
+        translated = (area.guide_translations or {}).get(language, {}).get(key)
+        return translated or getattr(area, key)
+
+    def get_summary(self, area: PracticeArea) -> str:
+        return self._guide(area, "summary")
+
+    def get_typical_matters(self, area: PracticeArea) -> list[str]:
+        return list(self._guide(area, "typical_matters") or [])
+
+    def get_preparation_checklist(self, area: PracticeArea) -> list[str]:
+        return list(self._guide(area, "preparation_checklist") or [])
+
+
 class ProfessionalPracticeAreaSerializer(serializers.ModelSerializer):
     practice_area = PracticeAreaSerializer(read_only=True)
 
@@ -51,17 +89,57 @@ class ProfessionalPracticeAreaSerializer(serializers.ModelSerializer):
 
 
 class ProfessionalCredentialSerializer(serializers.ModelSerializer):
+    """Owner view: review fields are visible but never writable through the API."""
+
+    jurisdiction_code = serializers.CharField(
+        source="jurisdiction.code", default=None, read_only=True
+    )
+
     class Meta:
         model = ProfessionalCredential
         fields = (
             "id",
             "credential_type",
+            "jurisdiction_code",
             "jurisdiction_label",
+            "issuing_authority",
             "identifier",
             "issued_at",
             "expires_at",
+            "status",
             "is_verified",
+            "verified_at",
+            "review_note",
+            "created_at",
         )
+        read_only_fields = fields
+
+
+class ProfessionalCredentialCreateSerializer(serializers.Serializer):
+    credential_type = serializers.ChoiceField(choices=ProfessionalCredential.CredentialType.choices)
+    jurisdiction_code = serializers.CharField(max_length=32, required=False, allow_blank=True)
+    jurisdiction_label = serializers.CharField(max_length=128, required=False, allow_blank=True)
+    issuing_authority = serializers.CharField(max_length=255, required=False, allow_blank=True)
+    identifier = serializers.CharField(max_length=128)
+    issued_at = serializers.DateField(required=False, allow_null=True)
+    expires_at = serializers.DateField(required=False, allow_null=True)
+
+    def validate(self, attrs):
+        issued, expires = attrs.get("issued_at"), attrs.get("expires_at")
+        if issued and expires and expires < issued:
+            raise serializers.ValidationError("The expiry date is before the issue date.")
+        code = attrs.pop("jurisdiction_code", "")
+        if code:
+            jurisdiction = Jurisdiction.objects.filter(code=code, is_active=True).first()
+            if jurisdiction is None:
+                raise serializers.ValidationError({"jurisdiction_code": "Unknown jurisdiction."})
+            attrs["jurisdiction"] = jurisdiction
+            attrs.setdefault("jurisdiction_label", jurisdiction.display_name)
+        if not attrs.get("jurisdiction_label"):
+            raise serializers.ValidationError(
+                {"jurisdiction_label": "Say where this credential lets you practise."}
+            )
+        return attrs
 
 
 class ProfessionalPreferenceSerializer(serializers.ModelSerializer):
@@ -81,6 +159,7 @@ class ProfessionalPreferenceSerializer(serializers.ModelSerializer):
 class LegalProfessionalSerializer(serializers.ModelSerializer):
     professional_type = ProfessionalTypeSerializer(read_only=True)
     practice_areas = ProfessionalPracticeAreaSerializer(many=True, read_only=True)
+    city = serializers.SerializerMethodField()
     credentials = ProfessionalCredentialSerializer(many=True, read_only=True)
     preference = ProfessionalPreferenceSerializer(read_only=True)
     default_jurisdiction = JurisdictionSerializer(read_only=True)
@@ -101,11 +180,32 @@ class LegalProfessionalSerializer(serializers.ModelSerializer):
             "onboarding_completed",
             "is_public_listed",
             "public_location",
+            "city",
             "practice_areas",
             "credentials",
             "preference",
         )
         read_only_fields = ("id",)
+
+    def get_city(self, profile) -> dict | None:
+        return _city_payload(profile.city, self.context.get("language", "en"))
+
+
+def _city_payload(city, language: str) -> dict | None:
+    if city is None:
+        return None
+    from apps.jurisdictions.geography import city_path, localized
+
+    path = city_path(city)
+    return {
+        "id": str(city.id),
+        "name": localized(city, language),
+        "country": city.country_id,
+        "path": [
+            {"id": str(d.id), "code": d.code, "level": d.level, "name": localized(d, language)}
+            for d in path
+        ],
+    }
 
 
 class LegalProfessionalCreateSerializer(serializers.Serializer):
@@ -133,6 +233,7 @@ class ProfessionalProfileUpdateSerializer(serializers.Serializer):
     public_location = serializers.CharField(max_length=128, required=False, allow_blank=True)
     is_public_listed = serializers.BooleanField(required=False)
     default_jurisdiction_id = serializers.UUIDField(required=False, allow_null=True)
+    city_id = serializers.UUIDField(required=False, allow_null=True)
     preferred_language = serializers.CharField(max_length=8, required=False)
     spoken_languages = serializers.ListField(
         child=serializers.CharField(max_length=8), required=False, max_length=20
@@ -155,11 +256,17 @@ class PublicProfessionalSerializer(serializers.ModelSerializer):
     practice_areas = serializers.SerializerMethodField()
     country = serializers.CharField(source="organization.country_id", default=None, read_only=True)
     spoken_languages = serializers.SlugRelatedField(many=True, read_only=True, slug_field="code")
+    professional_name = serializers.SerializerMethodField()
+    is_verified = serializers.SerializerMethodField()
+    verified_credentials = serializers.SerializerMethodField()
+    accepts_online_booking = serializers.SerializerMethodField()
+    city = serializers.SerializerMethodField()
 
     class Meta:
         model = LegalProfessional
         fields = (
             "id",
+            "professional_name",
             "organization_id",
             "organization_name",
             "country",
@@ -173,22 +280,88 @@ class PublicProfessionalSerializer(serializers.ModelSerializer):
             "years_of_experience",
             "public_location",
             "practice_areas",
+            "city",
+            "is_verified",
+            "verified_credentials",
+            "accepts_online_booking",
         )
+
+    def get_city(self, profile: LegalProfessional) -> dict | None:
+        return _city_payload(profile.city, self.context.get("language", "en"))
+
+    def get_professional_name(self, profile: LegalProfessional) -> str:
+        # Name only — the account email is never part of the public listing.
+        return f"{profile.user.first_name} {profile.user.last_name}".strip()
+
+    def _verified(self, profile: LegalProfessional) -> list:
+        # Populated by the directory view's Prefetch(to_attr=...); [] if absent.
+        return getattr(profile, "verified_credential_list", [])
+
+    def get_is_verified(self, profile: LegalProfessional) -> bool:
+        return bool(self._verified(profile))
+
+    def get_verified_credentials(self, profile: LegalProfessional) -> list[dict]:
+        return [
+            {
+                "credential_type": credential.credential_type,
+                "credential_type_label": credential.get_credential_type_display(),
+                "jurisdiction_label": credential.jurisdiction_label,
+            }
+            for credential in self._verified(profile)
+        ]
+
+    def get_accepts_online_booking(self, profile: LegalProfessional) -> bool:
+        return bool(getattr(profile, "accepts_online_booking", False))
 
     def get_practice_areas(self, profile: LegalProfessional) -> list[str]:
         return [link.practice_area.display_name for link in profile.practice_areas.all()]
 
 
 class DirectoryInquiryCreateSerializer(serializers.Serializer):
+    """Guided intake. The notice acknowledgement is required: the prospect confirms they read
+    that sending a request does not create a lawyer–client relationship and that they should
+    not send confidential details until the professional confirms they can act."""
+
     name = serializers.CharField(max_length=255)
-    phone = serializers.CharField(max_length=32, required=False, allow_blank=True)
+    phone = serializers.CharField(max_length=32, required=False, allow_blank=True, default="")
     message = serializers.CharField(max_length=4000)
+    practice_area = serializers.SlugRelatedField(
+        slug_field="code",
+        queryset=PracticeArea.objects.filter(is_active=True),
+        required=False,
+        allow_null=True,
+        default=None,
+    )
+    urgency = serializers.ChoiceField(
+        choices=DirectoryInquiry.Urgency.choices, required=False, allow_blank=True, default=""
+    )
+    known_deadline = serializers.DateField(required=False, allow_null=True, default=None)
+    other_parties = serializers.ListField(
+        child=serializers.CharField(max_length=255, allow_blank=True),
+        required=False,
+        max_length=10,
+        default=list,
+    )
+    notice_acknowledged = serializers.BooleanField()
+
+    def validate_notice_acknowledged(self, value: bool) -> bool:
+        if not value:
+            raise serializers.ValidationError("Please confirm you have read the notice.")
+        return value
+
+
+class DirectoryInquiryAcceptSerializer(serializers.Serializer):
+    conflicts_reviewed = serializers.BooleanField(required=False, default=False)
 
 
 class DirectoryInquirySerializer(serializers.ModelSerializer):
     professional_name = serializers.SerializerMethodField()
     is_accepted = serializers.SerializerMethodField()
     can_accept = serializers.SerializerMethodField()
+    can_decline = serializers.SerializerMethodField()
+    practice_area_name = serializers.CharField(
+        source="practice_area.display_name", default=None, read_only=True
+    )
 
     class Meta:
         model = DirectoryInquiry
@@ -199,9 +372,18 @@ class DirectoryInquirySerializer(serializers.ModelSerializer):
             "email",
             "phone",
             "message",
+            "practice_area_name",
+            "urgency",
+            "known_deadline",
+            "other_parties",
+            "notice_acknowledged_at",
+            "ai_triage",
+            "status",
+            "decided_at",
             "created_at",
             "is_accepted",
             "can_accept",
+            "can_decline",
         )
 
     def get_professional_name(self, inquiry: DirectoryInquiry) -> str:
@@ -209,7 +391,14 @@ class DirectoryInquirySerializer(serializers.ModelSerializer):
         return f"{user.first_name} {user.last_name}".strip() or user.email
 
     def get_is_accepted(self, inquiry: DirectoryInquiry) -> bool:
-        return inquiry.client_id is not None
+        return inquiry.status == DirectoryInquiry.Status.ACCEPTED or inquiry.client_id is not None
 
     def get_can_accept(self, inquiry: DirectoryInquiry) -> bool:
-        return inquiry.client_id is None and inquiry.requested_by_id is not None
+        return inquiry.status == DirectoryInquiry.Status.NEW and inquiry.requested_by_id is not None
+
+    def get_can_decline(self, inquiry: DirectoryInquiry) -> bool:
+        return inquiry.status == DirectoryInquiry.Status.NEW
+
+
+class DirectoryInquiryDeclineSerializer(serializers.Serializer):
+    reason = serializers.CharField(max_length=500, required=False, allow_blank=True, default="")

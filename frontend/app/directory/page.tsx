@@ -1,21 +1,46 @@
 "use client";
 
-import Link from "next/link";
-import { useSearchParams } from "next/navigation";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Suspense, useState } from "react";
-import { Eye, EyeOff, Lock, LogIn, Mail, MapPin, UserPlus, UserRound } from "lucide-react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Suspense, useDeferredValue, useEffect, useRef, useState } from "react";
+import {
+  BadgeCheck,
+  CalendarCheck,
+  Eye,
+  EyeOff,
+  Lock,
+  LogIn,
+  Mail,
+  MapPin,
+  UserPlus,
+  UserRound,
+} from "lucide-react";
 
 import { apiRequest, ApiError, formatApiErrorDetail } from "@/lib/api-client";
 import { useSession } from "@/lib/session";
 import { useI18n } from "@/lib/i18n";
 import BookingPicker from "@/components/booking-picker";
-import type { Jurisdiction, PracticeArea, ProfessionalType, PublicProfessional } from "@/lib/types";
+import IntakeForm from "@/components/intake-form";
+import type {
+  Paginated,
+  PracticeArea,
+  ProfessionalType,
+  PublicProfessional,
+} from "@/lib/types";
+import { PublicFooter, PublicHeader } from "@/components/public-chrome";
+import LocationPicker from "@/components/location-picker";
+import { useCountry } from "@/lib/geo";
+import { useSearchContext } from "@/lib/search-context";
+import { deepestDivision, fromSearchParams, toSearchParams } from "@/lib/search-context-logic";
+
+const PAGE_SIZE = 12;
+const NO_LEVELS: string[] = [];
 
 type AuthMode = "signin" | "signup";
 
 function InlineAuthForm({ onAuthenticated }: { onAuthenticated: () => void }) {
   const queryClient = useQueryClient();
+  const { t } = useI18n();
   const [mode, setMode] = useState<AuthMode>("signup");
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
@@ -43,7 +68,7 @@ function InlineAuthForm({ onAuthenticated }: { onAuthenticated: () => void }) {
       setError(
         submitError instanceof ApiError
           ? formatApiErrorDetail(submitError.detail)
-          : "Something went wrong."
+          : t("dir.auth.failed")
       );
     } finally {
       setIsSubmitting(false);
@@ -52,24 +77,21 @@ function InlineAuthForm({ onAuthenticated }: { onAuthenticated: () => void }) {
 
   return (
     <div className="inline-auth">
-      <p className="subtle">
-        Create a free account to request a consultation — it takes a moment, and lets you
-        track your requests.
-      </p>
+      <p className="subtle">{t("dir.auth.lead")}</p>
       <div className="auth-tabs">
         <button
           className={mode === "signup" ? "auth-tab active" : "auth-tab"}
           onClick={() => setMode("signup")}
           type="button"
         >
-          Create account
+          {t("dir.auth.signup")}
         </button>
         <button
           className={mode === "signin" ? "auth-tab active" : "auth-tab"}
           onClick={() => setMode("signin")}
           type="button"
         >
-          Sign in
+          {t("dir.auth.signin")}
         </button>
       </div>
       <form className="simple-form" onSubmit={handleSubmit} style={{ padding: 0 }}>
@@ -80,7 +102,7 @@ function InlineAuthForm({ onAuthenticated }: { onAuthenticated: () => void }) {
               <input
                 className="text-input has-icon"
                 onChange={(event) => setFirstName(event.target.value)}
-                placeholder="First name"
+                placeholder={t("common.firstName")}
                 required
                 value={firstName}
               />
@@ -90,7 +112,7 @@ function InlineAuthForm({ onAuthenticated }: { onAuthenticated: () => void }) {
               <input
                 className="text-input has-icon"
                 onChange={(event) => setLastName(event.target.value)}
-                placeholder="Last name"
+                placeholder={t("common.lastName")}
                 required
                 value={lastName}
               />
@@ -102,7 +124,7 @@ function InlineAuthForm({ onAuthenticated }: { onAuthenticated: () => void }) {
           <input
             className="text-input has-icon"
             onChange={(event) => setEmail(event.target.value)}
-            placeholder="Email"
+            placeholder={t("common.email")}
             required
             type="email"
             value={email}
@@ -114,13 +136,13 @@ function InlineAuthForm({ onAuthenticated }: { onAuthenticated: () => void }) {
             className="text-input has-icon has-toggle"
             minLength={mode === "signup" ? 12 : undefined}
             onChange={(event) => setPassword(event.target.value)}
-            placeholder={mode === "signup" ? "Password (12+ characters)" : "Password"}
+            placeholder={mode === "signup" ? t("dir.auth.passwordNew") : t("common.password")}
             required
             type={showPassword ? "text" : "password"}
             value={password}
           />
           <button
-            aria-label={showPassword ? "Hide password" : "Show password"}
+            aria-label={showPassword ? t("common.hidePassword") : t("common.showPassword")}
             className="input-toggle"
             onClick={() => setShowPassword((value) => !value)}
             tabIndex={-1}
@@ -132,80 +154,29 @@ function InlineAuthForm({ onAuthenticated }: { onAuthenticated: () => void }) {
         {error && <p className="field-error">{error}</p>}
         <button className="small-button primary" disabled={isSubmitting} type="submit">
           {mode === "signup" ? <UserPlus size={14} aria-hidden="true" /> : <LogIn size={14} aria-hidden="true" />}{" "}
-          {isSubmitting ? "Please wait..." : mode === "signup" ? "Create account & continue" : "Sign in & continue"}
+          {isSubmitting
+            ? t("dir.auth.wait")
+            : mode === "signup"
+              ? t("dir.auth.signupContinue")
+              : t("dir.auth.signinContinue")}
         </button>
       </form>
     </div>
   );
 }
 
-function ConsultationForm({
+function DirectoryCard({
   professional,
-  defaultName,
-  onSent,
+  practiceArea,
 }: {
   professional: PublicProfessional;
-  defaultName: string;
-  onSent: () => void;
+  practiceArea: string;
 }) {
-  const [name, setName] = useState(defaultName);
-  const [phone, setPhone] = useState("");
-  const [message, setMessage] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [isSending, setIsSending] = useState(false);
-
-  async function handleSubmit(event: React.FormEvent) {
-    event.preventDefault();
-    setError(null);
-    setIsSending(true);
-    try {
-      await apiRequest(`/api/v1/professionals/directory/${professional.id}/inquiries/`, {
-        method: "POST",
-        body: { name, phone, message },
-      });
-      onSent();
-    } catch (submitError) {
-      setError(
-        submitError instanceof ApiError
-          ? formatApiErrorDetail(submitError.detail)
-          : "Could not send your request."
-      );
-    } finally {
-      setIsSending(false);
-    }
-  }
-
-  return (
-    <form className="simple-form" onSubmit={handleSubmit} style={{ padding: 0, marginTop: 8 }}>
-      <input
-        className="text-input"
-        onChange={(event) => setName(event.target.value)}
-        placeholder="Your name"
-        required
-        value={name}
-      />
-      <input className="text-input" placeholder="Phone (optional)" onChange={(event) => setPhone(event.target.value)} value={phone} />
-      <textarea
-        className="text-input"
-        onChange={(event) => setMessage(event.target.value)}
-        placeholder="Briefly describe your situation"
-        required
-        rows={3}
-        value={message}
-      />
-      {error && <p className="field-error">{error}</p>}
-      <button className="small-button primary" disabled={isSending} type="submit">
-        {isSending ? "Sending..." : "Send request"}
-      </button>
-    </form>
-  );
-}
-
-function DirectoryCard({ professional }: { professional: PublicProfessional }) {
   const sessionQuery = useSession();
-  const { t, languageName } = useI18n();
+  const { t, languageName, countryName } = useI18n();
   const [isOpen, setIsOpen] = useState(false);
   const [sent, setSent] = useState(false);
+  const [preferRequest, setPreferRequest] = useState(false);
 
   const isAuthenticated = sessionQuery.isSuccess;
   const user = sessionQuery.data?.user;
@@ -213,15 +184,44 @@ function DirectoryCard({ professional }: { professional: PublicProfessional }) {
 
   return (
     <article className="feature-card">
-      <h3>{professional.organization_name}</h3>
+      <div className="directory-card-head">
+        <div>
+          <h3>{professional.professional_name || professional.organization_name}</h3>
+          {professional.professional_name && (
+            <p className="subtle directory-firm">{professional.organization_name}</p>
+          )}
+        </div>
+        {professional.accepts_online_booking && (
+          <span className="trust-pill bookable" title={t("dir.onlineBookingHint")}>
+            <CalendarCheck size={13} aria-hidden="true" /> {t("dir.onlineBooking")}
+          </span>
+        )}
+      </div>
+      {professional.is_verified ? (
+        <p className="trust-line verified">
+          <BadgeCheck size={14} aria-hidden="true" />
+          {t("dir.verifiedBy")}{" "}
+          {professional.verified_credentials
+            .map((c) => `${c.credential_type_label}, ${c.jurisdiction_label}`)
+            .join("; ")}
+        </p>
+      ) : (
+        <p className="trust-line">{t("dir.notVerified")}</p>
+      )}
       <p className="subtle">
         {professional.display_title || professional.professional_type_name}
-        {professional.years_of_experience ? ` · ${professional.years_of_experience} yrs` : ""}
+        {professional.years_of_experience
+          ? ` · ${t("dir.years", { count: professional.years_of_experience })}`
+          : ""}
       </p>
-      {(professional.jurisdiction_name || professional.public_location) && (
+      {(professional.city || professional.public_location) && (
         <p className="subtle">
           <MapPin size={13} aria-hidden="true" />{" "}
-          {[professional.public_location, professional.jurisdiction_name].filter(Boolean).join(", ")}
+          {professional.city
+            ? [professional.city.name, professional.city.path.at(-1)?.name, countryName(professional.city.country)]
+                .filter(Boolean)
+                .join(", ")
+            : professional.public_location}
         </p>
       )}
       {professional.spoken_languages?.length > 0 && (
@@ -242,19 +242,40 @@ function DirectoryCard({ professional }: { professional: PublicProfessional }) {
         <InlineAuthForm onAuthenticated={() => sessionQuery.refetch()} />
       )}
 
-      {isOpen && !sent && isAuthenticated && (
-        <BookingPicker
-          defaultName={defaultName}
-          fallback={
-            <ConsultationForm defaultName={defaultName} onSent={() => setSent(true)} professional={professional} />
-          }
-          professionalId={professional.id}
-        />
-      )}
+      {isOpen && !sent && isAuthenticated && (() => {
+        const intake = (
+          <IntakeForm
+            defaultName={defaultName}
+            defaultPracticeArea={practiceArea}
+            onSent={() => setSent(true)}
+            professionalId={professional.id}
+          />
+        );
+        if (!professional.accepts_online_booking || preferRequest) {
+          return (
+            <>
+              {intake}
+              {professional.accepts_online_booking && (
+                <button className="link-button" onClick={() => setPreferRequest(false)} type="button">
+                  {t("dir.bookInstead")}
+                </button>
+              )}
+            </>
+          );
+        }
+        return (
+          <>
+            <BookingPicker defaultName={defaultName} fallback={intake} professionalId={professional.id} />
+            <button className="link-button" onClick={() => setPreferRequest(true)} type="button">
+              {t("dir.requestInstead")}
+            </button>
+          </>
+        );
+      })()}
 
       {sent && (
         <p className="field-error" style={{ color: "var(--green)" }}>
-          Request sent — they will be in touch soon.
+          {t("dir.sent")}
         </p>
       )}
     </article>
@@ -270,11 +291,23 @@ export default function DirectoryPage() {
 }
 
 function DirectoryPageContent() {
+  const { t } = useI18n();
   const searchParams = useSearchParams();
-  const [practiceArea, setPracticeArea] = useState(searchParams.get("specialization") ?? "");
+  const router = useRouter();
+  const pathname = usePathname();
+  const { context, dispatch, save } = useSearchContext();
+  const sessionQuery = useSession();
+  const [saveState, setSaveState] = useState<"idle" | "saved" | "failed">("idle");
+  const country = useCountry(context.country);
+  const levels = country?.search_levels ?? NO_LEVELS;
+  const practiceArea = context.practiceArea;
+  const division = deepestDivision(context, levels) || context.divisions.PENDING || "";
   const [professionalType, setProfessionalType] = useState(searchParams.get("category") ?? "");
-  const [jurisdiction, setJurisdiction] = useState(searchParams.get("state") ?? "");
   const [query, setQuery] = useState(searchParams.get("q") ?? "");
+  const [verifiedOnly, setVerifiedOnly] = useState(searchParams.get("verified") === "1");
+  const [bookableOnly, setBookableOnly] = useState(searchParams.get("bookable") === "1");
+  // Typing stays responsive; the search request follows the deferred value.
+  const deferredQuery = useDeferredValue(query.trim());
 
   const practiceAreasQuery = useQuery({
     queryKey: ["public-practice-areas"],
@@ -284,71 +317,105 @@ function DirectoryPageContent() {
     queryKey: ["public-professional-types"],
     queryFn: () => apiRequest<ProfessionalType[]>("/api/v1/professionals/types/"),
   });
-  const jurisdictionsQuery = useQuery({
-    queryKey: ["public-jurisdictions"],
-    queryFn: () => apiRequest<Jurisdiction[]>("/api/v1/jurisdictions/"),
-  });
-  const states = jurisdictionsQuery.data?.filter((j) => j.parent && j.code !== "US-FED") ?? [];
 
-  const directoryQuery = useQuery({
-    queryKey: ["public-directory", practiceArea, professionalType, jurisdiction, query],
-    queryFn: () => {
-      const params = new URLSearchParams();
+  // A shared or bookmarked link wins over the session context, once, on arrival. The legacy
+  // ?state=TX form (home page before country support) maps to US + that state.
+  const appliedUrl = useRef(false);
+  useEffect(() => {
+    if (appliedUrl.current) return;
+    appliedUrl.current = true;
+    const fromUrl = fromSearchParams(searchParams);
+    const legacyState = searchParams.get("state");
+    if (legacyState && !fromUrl.country) {
+      fromUrl.country = "US";
+      fromUrl.divisions = { PENDING: legacyState };
+    }
+    if (Object.keys(fromUrl).length > 0) {
+      if (fromUrl.country) dispatch({ type: "country", country: fromUrl.country });
+      dispatch({ type: "hydrate", state: fromUrl });
+    }
+  }, [searchParams, dispatch]);
+
+  // Keep the URL shareable as filters change (no history entry per keystroke).
+  useEffect(() => {
+    if (!appliedUrl.current) return;
+    const params = toSearchParams(context, levels);
+    if (!params.get("division") && context.divisions.PENDING) params.set("division", context.divisions.PENDING);
+    if (professionalType) params.set("category", professionalType);
+    const next = params.toString();
+    if (next !== searchParams.toString()) {
+      router.replace(next ? `${pathname}?${next}` : pathname, { scroll: false });
+    }
+  }, [context, levels, professionalType, pathname, router, searchParams]);
+
+  const directoryQuery = useInfiniteQuery({
+    queryKey: [
+      "public-directory",
+      context.country,
+      division,
+      context.city,
+      practiceArea,
+      professionalType,
+      deferredQuery,
+      verifiedOnly,
+      bookableOnly,
+    ],
+    initialPageParam: 0,
+    queryFn: ({ pageParam }) => {
+      const params = new URLSearchParams({ limit: String(PAGE_SIZE), offset: String(pageParam) });
+      if (context.country) params.set("country", context.country);
+      if (context.country && division) params.set("division", division);
+      if (context.city) params.set("city", context.city);
       if (practiceArea) params.set("practice_area", practiceArea);
       if (professionalType) params.set("professional_type", professionalType);
-      if (jurisdiction) params.set("jurisdiction", jurisdiction);
-      if (query) params.set("q", query);
-      const search = params.toString();
-      return apiRequest<PublicProfessional[]>(
-        `/api/v1/professionals/directory/${search ? `?${search}` : ""}`
-      );
+      if (deferredQuery) params.set("q", deferredQuery);
+      if (verifiedOnly) params.set("verified", "1");
+      if (bookableOnly) params.set("bookable", "1");
+      return apiRequest<Paginated<PublicProfessional>>(`/api/v1/professionals/directory/?${params}`);
+    },
+    getNextPageParam: (lastPage, pages) => {
+      const loaded = pages.reduce((total, page) => total + page.results.length, 0);
+      return lastPage.next && loaded < lastPage.count ? loaded : undefined;
     },
   });
+  const professionals = directoryQuery.data?.pages.flatMap((page) => page.results) ?? [];
+  const total = directoryQuery.data?.pages[0]?.count;
 
   return (
     <main className="landing-shell">
-      <header className="landing-header">
-        <Link className="brand" href="/">
-          <span className="brand-mark">J</span>
-          <span>JusticeOS</span>
-        </Link>
-        <nav className="landing-nav">
-          <Link href="/pricing">Pricing</Link>
-          <Link href="/login">Sign in</Link>
-          <Link className="new-button" href="/register">
-            Create account
-          </Link>
-        </nav>
-      </header>
+      <PublicHeader />
 
       <section className="landing-section">
-        <p className="eyebrow">Find a lawyer</p>
-        <h2>Search firms and attorneys on JusticeOS.</h2>
-        <p className="subtle">
-          Browse lawyers and firms who have opted in to the public directory, by state,
-          category, or specialization. Researching is free — creating a free account is only
-          needed to request a consultation.
-        </p>
+        <p className="eyebrow">{t("dir.eyebrow")}</p>
+        <h2>{t("dir.title")}</h2>
+        <p className="subtle">{t("dir.lead")}</p>
 
-        <div className="inline-form" style={{ marginTop: 20 }}>
-          <select
-            className="text-input"
-            onChange={(event) => setJurisdiction(event.target.value)}
-            value={jurisdiction}
-          >
-            <option value="">All states</option>
-            {states.map((state) => (
-              <option key={state.id} value={state.code}>
-                {state.display_name}
-              </option>
-            ))}
-          </select>
+        <LocationPicker />
+        <div className="location-actions">
+          <p className="subtle small-note">{t("loc.searchNote")}</p>
+          {sessionQuery.isSuccess && (
+            <button
+              className="link-button"
+              onClick={() =>
+                save().then(
+                  () => setSaveState("saved"),
+                  () => setSaveState("failed")
+                )
+              }
+              type="button"
+            >
+              {saveState === "saved" ? t("loc.saved") : t("loc.savePrefs")}
+            </button>
+          )}
+          {saveState === "failed" && <span className="field-error">{t("loc.saveFailed")}</span>}
+        </div>
+        <div className="inline-form" style={{ marginTop: 12 }}>
           <select
             className="text-input"
             onChange={(event) => setProfessionalType(event.target.value)}
             value={professionalType}
           >
-            <option value="">All categories</option>
+            <option value="">{t("dir.allCategories")}</option>
             {professionalTypesQuery.data?.map((type) => (
               <option key={type.id} value={type.code}>
                 {type.display_name}
@@ -357,10 +424,10 @@ function DirectoryPageContent() {
           </select>
           <select
             className="text-input"
-            onChange={(event) => setPracticeArea(event.target.value)}
+            onChange={(event) => dispatch({ type: "practiceArea", practiceArea: event.target.value })}
             value={practiceArea}
           >
-            <option value="">All specializations</option>
+            <option value="">{t("dir.allSpecializations")}</option>
             {practiceAreasQuery.data?.map((area) => (
               <option key={area.id} value={area.code}>
                 {area.display_name}
@@ -370,25 +437,62 @@ function DirectoryPageContent() {
           <input
             className="text-input"
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="Search by firm name or city"
+            placeholder={t("dir.searchPlaceholder")}
+            aria-label={t("dir.searchLabel")}
             value={query}
           />
         </div>
+        <div className="directory-toggles">
+          <label className="inline-check">
+            <input
+              checked={verifiedOnly}
+              onChange={(event) => setVerifiedOnly(event.target.checked)}
+              type="checkbox"
+            />
+            {t("dir.verifiedOnly")}
+          </label>
+          <label className="inline-check">
+            <input
+              checked={bookableOnly}
+              onChange={(event) => setBookableOnly(event.target.checked)}
+              type="checkbox"
+            />
+            {t("dir.bookableOnly")}
+          </label>
+          {total !== undefined && (
+            <span className="subtle" aria-live="polite">
+              {total === 1 ? t("dir.resultOne") : t("dir.resultMany", { count: total })}
+            </span>
+          )}
+        </div>
+        <p className="subtle small-note">{t("dir.listingNotice")}</p>
 
         <div className="feature-grid" style={{ marginTop: 28 }}>
-          {directoryQuery.data?.length === 0 && (
-            <p className="empty-state">No listings match your search yet.</p>
+          {directoryQuery.isError && (
+            <p className="field-error">{t("dir.loadError")}</p>
           )}
-          {directoryQuery.data?.map((professional) => (
-            <DirectoryCard key={professional.id} professional={professional} />
+          {directoryQuery.isSuccess && professionals.length === 0 && (
+            <p className="empty-state">{t("dir.empty")}</p>
+          )}
+          {professionals.map((professional) => (
+            <DirectoryCard key={professional.id} practiceArea={practiceArea} professional={professional} />
           ))}
         </div>
+        {directoryQuery.hasNextPage && (
+          <div className="directory-more">
+            <button
+              className="small-button"
+              disabled={directoryQuery.isFetchingNextPage}
+              onClick={() => directoryQuery.fetchNextPage()}
+              type="button"
+            >
+              {directoryQuery.isFetchingNextPage ? t("dir.loading") : t("dir.showMore")}
+            </button>
+          </div>
+        )}
       </section>
 
-      <footer className="landing-footer">
-        <span>&copy; {new Date().getFullYear()} JusticeOS. All rights reserved.</span>
-        <Link href="/pricing">Pricing</Link>
-      </footer>
+      <PublicFooter />
     </main>
   );
 }

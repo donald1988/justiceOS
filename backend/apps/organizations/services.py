@@ -38,6 +38,8 @@ ATTORNEY_PERMISSIONS = {
     "document.share": "Share documents with clients.",
     "ai.query": "Ask AI questions about matter content.",
     "court_prep.manage": "Manage court events, preparation checklists, and deadlines.",
+    "billing.invoice_view": "View client invoices and payments.",
+    "billing.invoice_manage": "Create, issue and void client invoices and record payments.",
 }
 
 FIRM_OWNER_PERMISSIONS = {
@@ -60,6 +62,8 @@ FIRM_OWNER_PERMISSIONS = {
     "ai.query": "Ask AI questions about matter content.",
     "ai.approve": "Approve or reject AI-generated output before it is authoritative.",
     "court_prep.manage": "Manage court events, preparation checklists, and deadlines.",
+    "billing.invoice_view": "View client invoices and payments.",
+    "billing.invoice_manage": "Create, issue and void client invoices and record payments.",
 }
 
 
@@ -97,6 +101,8 @@ def create_organization(
         owner_profile = getattr(owner, "profile", None)
         country = getattr(owner_profile, "country_id", None) or FALLBACK_COUNTRY
     country_row = get_country(country, required=True)
+    if country_row is None:  # unreachable with required=True; narrows the type
+        raise ValidationError("Country is required.")
     ensure_workspaces_allowed(country_row)
     language_row = get_language(default_language) or default_ui_language(country_row)
     languages = get_languages(working_languages)

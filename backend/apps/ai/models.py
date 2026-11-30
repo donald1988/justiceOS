@@ -24,6 +24,7 @@ class AIExecution(models.Model):
         MATTER_QA = "MATTER_QA", "Matter question answering"
         DRAFT = "DRAFT", "Client communication draft"
         COURT_PREP = "COURT_PREP", "Court preparation reasoning"
+        INTAKE_TRIAGE = "INTAKE_TRIAGE", "Intake triage"
 
     class Status(models.TextChoices):
         PENDING = "PENDING", "Pending"

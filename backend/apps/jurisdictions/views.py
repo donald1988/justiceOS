@@ -6,9 +6,12 @@ from rest_framework.views import APIView
 
 from apps.audit.services import record_audit_event
 
-from .models import Country, Jurisdiction, Language
+from .geography import divisions_for, get_division, search_cities
+from .models import City, Country, Jurisdiction, Language
 from .serializers import (
+    CitySerializer,
     CountrySerializer,
+    DivisionSerializer,
     JurisdictionSerializer,
     LanguageSerializer,
     WaitlistJoinSerializer,
@@ -100,4 +103,72 @@ class CountryWaitlistView(APIView):
         return Response(
             {"country": country.code, "launch_status": country.launch_status},
             status=status.HTTP_201_CREATED,
+        )
+
+
+def _country_or_400(request):
+    try:
+        return get_country(request.query_params.get("country"), required=True), None
+    except ValidationError as error:
+        return None, Response({"detail": error.messages}, status=status.HTTP_400_BAD_REQUEST)
+
+
+class DivisionListView(APIView):
+    """`?country=FR&level=DEPARTMENT[&parent=<id|code>]` — places below country level."""
+
+    permission_classes = [permissions.AllowAny]
+
+    def get(self, request):
+        country, error = _country_or_400(request)
+        if error:
+            return error
+        parent = get_division(country, request.query_params.get("parent"))
+        divisions = divisions_for(
+            country=country, level=request.query_params.get("level"), parent=parent
+        )[:500]
+        return Response(
+            DivisionSerializer(
+                divisions, many=True, context={"language": request_language_code(request)}
+            ).data
+        )
+
+
+class CityListView(APIView):
+    """Autocomplete: `?country=CM[&division=<id|code>][&q=dou][&limit=20]` (max 20 rows)."""
+
+    permission_classes = [permissions.AllowAny]
+
+    def get(self, request):
+        country, error = _country_or_400(request)
+        if error:
+            return error
+        division = get_division(country, request.query_params.get("division"))
+        if request.query_params.get("division") and division is None:
+            return Response([])
+        try:
+            limit = int(request.query_params.get("limit", 20))
+        except ValueError:
+            limit = 20
+        cities = search_cities(
+            country=country,
+            query=request.query_params.get("q", ""),
+            division=division,
+            limit=max(1, min(limit, 20)),
+        )
+        return Response(
+            CitySerializer(
+                cities, many=True, context={"language": request_language_code(request)}
+            ).data
+        )
+
+
+class CityDetailView(APIView):
+    permission_classes = [permissions.AllowAny]
+
+    def get(self, request, city_id):
+        city = City.objects.filter(id=city_id, is_active=True).select_related("division").first()
+        if city is None:
+            return Response({"detail": "City not found."}, status=status.HTTP_404_NOT_FOUND)
+        return Response(
+            CitySerializer(city, context={"language": request_language_code(request)}).data
         )

@@ -4,6 +4,7 @@ import { useParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 
 import { apiRequest } from "@/lib/api-client";
+import { useI18n } from "@/lib/i18n";
 import type { Matter, MatterDocument } from "@/lib/types";
 import MessagesPanel from "@/components/messages-panel";
 
@@ -13,6 +14,7 @@ import DeadlinesPanel from "./deadlines-panel";
 
 export default function MatterDetailPage() {
   const params = useParams<{ matterId: string }>();
+  const { t, tEnum } = useI18n();
   const matterQuery = useQuery({
     queryKey: ["matter", params.matterId],
     queryFn: () => apiRequest<Matter>(`/api/v1/matters/${params.matterId}/`),
@@ -25,8 +27,8 @@ export default function MatterDetailPage() {
   const matter = matterQuery.data;
   const documents = documentsQuery.data?.filter((document) => document.matter === params.matterId) ?? [];
 
-  if (matterQuery.isLoading) return <p className="empty-state">Loading matter...</p>;
-  if (matterQuery.isError || !matter) return <p className="empty-state">Matter not found.</p>;
+  if (matterQuery.isLoading) return <p className="empty-state">{t("ws.loadingMatter")}</p>;
+  if (matterQuery.isError || !matter) return <p className="empty-state">{t("ws.matterNotFound")}</p>;
 
   return (
     <>
@@ -35,24 +37,26 @@ export default function MatterDetailPage() {
           <p className="eyebrow">{matter.matter_number}</p>
           <h1>{matter.title}</h1>
           <p className="subtle">
-            {matter.status} <b>&middot;</b> {matter.priority} priority
+            {tEnum("matterStatus", matter.status)} <b>&middot;</b>{" "}
+            {t("matter.priority", { priority: tEnum("priority", matter.priority).toLowerCase() })}
           </p>
         </div>
       </section>
 
       <section className="panel matters-panel">
         <div className="panel-heading">
-          <h2>Documents</h2>
+          <h2>{t("matter.documents")}</h2>
         </div>
         <div className="matter-list">
-          {documents.length === 0 && <p className="empty-state">No documents uploaded yet.</p>}
+          {documents.length === 0 && <p className="empty-state">{t("matter.noDocuments")}</p>}
           {documents.map((document) => (
             <article className="matter-row" key={document.id}>
               <span className="matter-status" aria-hidden="true" />
               <div className="matter-info">
                 <strong>{document.title}</strong>
                 <span>
-                  {document.category} <b>&middot;</b> {document.latest_version?.processing_status ?? "PENDING"}
+                  {tEnum("docCategory", document.category)} <b>&middot;</b>{" "}
+                  {tEnum("processing", document.latest_version?.processing_status ?? "PENDING")}
                 </span>
               </div>
             </article>
@@ -68,7 +72,7 @@ export default function MatterDetailPage() {
       <section className="dashboard-grid lower-grid">
         <MessagesPanel
           apiPath={`/api/v1/matters/${params.matterId}/messages/`}
-          placeholder="Message the client about this matter..."
+          placeholder={t("matter.messagePlaceholder")}
           queryKey={["matter-messages", params.matterId]}
           viewerIsClient={false}
         />

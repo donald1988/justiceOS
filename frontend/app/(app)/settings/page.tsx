@@ -1,12 +1,16 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { UserCheck, UserPlus } from "lucide-react";
+import { UserPlus } from "lucide-react";
 
-import { apiRequest, ApiError, formatApiErrorDetail } from "@/lib/api-client";
+import { apiRequest, ApiError } from "@/lib/api-client";
 import { useCancelSubscription, useCreateTeamMember, useSubscribeToPlan } from "@/lib/mutations";
 import { useMemberships } from "@/lib/session";
+import { useI18n } from "@/lib/i18n";
+import CredentialsManager from "@/components/credentials-manager";
+import InquiryReview from "@/components/inquiry-review";
+import ListingEditor from "@/components/listing-editor";
 import type {
   DirectoryInquiry,
   Jurisdiction,
@@ -19,10 +23,10 @@ import type {
 
 export default function SettingsPage() {
   const queryClient = useQueryClient();
+  const { t, tEnum, language } = useI18n();
   const [billingError, setBillingError] = useState<string | null>(null);
   const [teamError, setTeamError] = useState<string | null>(null);
-  const [inquiryError, setInquiryError] = useState<string | null>(null);
-  const [acceptingInquiryId, setAcceptingInquiryId] = useState<string | null>(null);
+  const [showDecided, setShowDecided] = useState(false);
   const [newMemberFirstName, setNewMemberFirstName] = useState("");
   const [newMemberLastName, setNewMemberLastName] = useState("");
   const [newMemberEmail, setNewMemberEmail] = useState("");
@@ -32,30 +36,20 @@ export default function SettingsPage() {
     queryKey: ["professional-me"],
     queryFn: () => apiRequest<LegalProfessional>("/api/v1/professionals/me/"),
   });
-  const [listingError, setListingError] = useState<string | null>(null);
-  const [isSavingListing, setIsSavingListing] = useState(false);
-  const [bio, setBio] = useState("");
-  const [yearsOfExperience, setYearsOfExperience] = useState("");
-  const [publicLocation, setPublicLocation] = useState("");
-  const [isPublicListed, setIsPublicListed] = useState(false);
-  const [jurisdictionId, setJurisdictionId] = useState("");
 
+  const orgCountry = membershipsQuery.data?.[0]?.organization.country ?? "";
   const jurisdictionsQuery = useQuery({
-    queryKey: ["jurisdictions"],
-    queryFn: () => apiRequest<Jurisdiction[]>("/api/v1/jurisdictions/"),
+    queryKey: ["jurisdictions", orgCountry],
+    queryFn: () => apiRequest<Jurisdiction[]>(`/api/v1/jurisdictions/?country=${orgCountry}`),
+    enabled: Boolean(orgCountry),
   });
-  // States only: the catalog also holds "US" and "US-FED", which aren't states a
-  // directory visitor would search by.
-  const states = jurisdictionsQuery.data?.filter((j) => j.parent && j.code !== "US-FED") ?? [];
-
-  useEffect(() => {
-    if (!professionalQuery.data) return;
-    setBio(professionalQuery.data.bio);
-    setYearsOfExperience(professionalQuery.data.years_of_experience?.toString() ?? "");
-    setPublicLocation(professionalQuery.data.public_location);
-    setIsPublicListed(professionalQuery.data.is_public_listed);
-    setJurisdictionId(professionalQuery.data.default_jurisdiction?.id ?? "");
-  }, [professionalQuery.data]);
+  // Sub-national jurisdictions where licensing is sub-national (US states, CA provinces),
+  // otherwise the national one (CM, FR...). Federal/supranational aren't a place of practice.
+  const countryJurisdictions = jurisdictionsQuery.data ?? [];
+  const subNational = countryJurisdictions.filter((j) => j.level === "STATE");
+  const practiceJurisdictions = subNational.length
+    ? subNational
+    : countryJurisdictions.filter((j) => j.level === "NATIONAL");
 
   const inquiriesQuery = useQuery({
     queryKey: ["directory-inquiries"],
@@ -63,47 +57,9 @@ export default function SettingsPage() {
     enabled: Boolean(professionalQuery.data),
   });
 
-  async function handleSaveListing() {
-    setListingError(null);
-    setIsSavingListing(true);
-    try {
-      await apiRequest("/api/v1/professionals/me/", {
-        method: "PATCH",
-        body: {
-          bio,
-          years_of_experience: yearsOfExperience ? Number(yearsOfExperience) : null,
-          public_location: publicLocation,
-          is_public_listed: isPublicListed,
-          default_jurisdiction_id: jurisdictionId || null,
-        },
-      });
-      await queryClient.invalidateQueries({ queryKey: ["professional-me"] });
-    } catch (error) {
-      setListingError(
-        error instanceof ApiError ? formatApiErrorDetail(error.detail) : "Could not save listing."
-      );
-    } finally {
-      setIsSavingListing(false);
-    }
-  }
-
-  async function handleAcceptInquiry(inquiryId: string) {
-    setInquiryError(null);
-    setAcceptingInquiryId(inquiryId);
-    try {
-      await apiRequest(`/api/v1/professionals/directory/inquiries/${inquiryId}/accept/`, {
-        method: "POST",
-      });
-      await queryClient.invalidateQueries({ queryKey: ["directory-inquiries"] });
-      await queryClient.invalidateQueries({ queryKey: ["clients"] });
-    } catch (error) {
-      setInquiryError(
-        error instanceof ApiError ? formatApiErrorDetail(error.detail) : "Could not accept inquiry."
-      );
-    } finally {
-      setAcceptingInquiryId(null);
-    }
-  }
+  const allInquiries = inquiriesQuery.data ?? [];
+  const openInquiries = allInquiries.filter((inquiry) => inquiry.status === "NEW");
+  const visibleInquiries = showDecided ? allInquiries : openInquiries;
 
   const plansQuery = useQuery({
     queryKey: ["billing-plans"],
@@ -145,15 +101,22 @@ export default function SettingsPage() {
       setNewMemberRoleId("");
       await queryClient.invalidateQueries({ queryKey: ["team"] });
     } catch (error) {
-      setTeamError(error instanceof ApiError ? String(error.detail) : "Could not add team member.");
+      setTeamError(error instanceof ApiError ? String(error.detail) : t("set.addFailed"));
     }
   }
   const professional = professionalQuery.data;
   const subscription = subscriptionQuery.data;
 
   function formatPrice(plan: SubscriptionPlan): string {
-    if (plan.price_cents === 0) return plan.code === "ENTERPRISE" ? "Contact sales" : "Free";
-    return `$${(plan.price_cents / 100).toFixed(0)}/${plan.billing_interval === "MONTH" ? "mo" : "yr"}`;
+    if (plan.price_cents === 0) {
+      return plan.code === "ENTERPRISE" ? t("pricing.contactSales") : t("pricing.free");
+    }
+    const price = new Intl.NumberFormat(language, {
+      style: "currency",
+      currency: "USD",
+      maximumFractionDigits: 0,
+    }).format(plan.price_cents / 100);
+    return t(plan.billing_interval === "MONTH" ? "pricing.perMonth" : "pricing.perYear", { price });
   }
 
   async function handleSubscribe(planCode: string) {
@@ -162,7 +125,7 @@ export default function SettingsPage() {
       await subscribeToPlan.mutateAsync(planCode);
       await queryClient.invalidateQueries({ queryKey: ["billing-subscription"] });
     } catch (error) {
-      setBillingError(error instanceof ApiError ? String(error.detail) : "Could not change plan.");
+      setBillingError(error instanceof ApiError ? String(error.detail) : t("set.changeFailed"));
     }
   }
 
@@ -172,7 +135,7 @@ export default function SettingsPage() {
       await cancelSubscription.mutateAsync();
       await queryClient.invalidateQueries({ queryKey: ["billing-subscription"] });
     } catch (error) {
-      setBillingError(error instanceof ApiError ? String(error.detail) : "Could not cancel plan.");
+      setBillingError(error instanceof ApiError ? String(error.detail) : t("set.cancelFailed"));
     }
   }
 
@@ -180,28 +143,28 @@ export default function SettingsPage() {
     <>
       <section className="welcome-row">
         <div>
-          <p className="eyebrow">Workspace</p>
-          <h1>Settings</h1>
+          <p className="eyebrow">{t("set.eyebrow")}</p>
+          <h1>{t("set.title")}</h1>
         </div>
       </section>
 
       <section className="dashboard-grid">
         <section className="panel matters-panel">
           <div className="panel-heading">
-            <h2>Organization</h2>
+            <h2>{t("set.organization")}</h2>
           </div>
           <div className="settings-body">
             <p>
               <strong>{organization?.name}</strong>
             </p>
-            <p className="subtle">{organization?.organization_type}</p>
-            <p className="subtle">Timezone: {organization?.timezone}</p>
+            <p className="subtle">{tEnum("orgType", organization?.organization_type)}</p>
+            <p className="subtle">{t("set.timezone", { timezone: organization?.timezone ?? "" })}</p>
           </div>
         </section>
 
         <section className="panel calendar-panel">
           <div className="panel-heading">
-            <h2>Professional profile</h2>
+            <h2>{t("set.profile")}</h2>
           </div>
           <div className="settings-body">
             <p>
@@ -209,117 +172,47 @@ export default function SettingsPage() {
             </p>
             <p className="subtle">
               {professional?.practice_areas.map((link) => link.practice_area.display_name).join(", ") ||
-                "No practice areas selected."}
+                t("set.noAreas")}
             </p>
 
-            <label className="field-label" htmlFor="bio">
-              Bio
-            </label>
-            <textarea
-              className="text-input"
-              id="bio"
-              onChange={(event) => setBio(event.target.value)}
-              rows={3}
-              value={bio}
-            />
-
-            <label className="field-label" htmlFor="years">
-              Years of experience
-            </label>
-            <input
-              className="text-input"
-              id="years"
-              min={0}
-              onChange={(event) => setYearsOfExperience(event.target.value)}
-              type="number"
-              value={yearsOfExperience}
-            />
-
-            <label className="field-label" htmlFor="practice-state">
-              Practice state
-            </label>
-            <select
-              className="text-input"
-              id="practice-state"
-              onChange={(event) => setJurisdictionId(event.target.value)}
-              value={jurisdictionId}
-            >
-              <option value="">Not set</option>
-              {states.map((state) => (
-                <option key={state.id} value={state.id}>
-                  {state.display_name}
-                </option>
-              ))}
-            </select>
-
-            <label className="field-label" htmlFor="public-location">
-              Location shown publicly
-            </label>
-            <input
-              className="text-input"
-              id="public-location"
-              onChange={(event) => setPublicLocation(event.target.value)}
-              placeholder="e.g. Downtown Los Angeles office"
-              value={publicLocation}
-            />
-
-            <label className="field-label" htmlFor="public-listed" style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <input
-                checked={isPublicListed}
-                id="public-listed"
-                onChange={(event) => setIsPublicListed(event.target.checked)}
-                style={{ width: "auto" }}
-                type="checkbox"
+            {professional && (
+              <ListingEditor
+                key={professionalQuery.dataUpdatedAt}
+                professional={professional}
+                country={orgCountry}
+                jurisdictions={practiceJurisdictions}
               />
-              List me in the public JusticeOS directory
-            </label>
-
-            {listingError && <p className="field-error">{listingError}</p>}
-            <button
-              className="small-button primary"
-              disabled={isSavingListing}
-              onClick={handleSaveListing}
-              style={{ marginTop: 12 }}
-              type="button"
-            >
-              {isSavingListing ? "Saving..." : "Save profile"}
-            </button>
+            )}
           </div>
         </section>
       </section>
 
-      {inquiriesQuery.data && inquiriesQuery.data.length > 0 && (
+      {professional && <CredentialsManager />}
+
+      {allInquiries.length > 0 && (
         <section className="panel matters-panel" style={{ marginTop: 24 }}>
           <div className="panel-heading">
-            <h2>Directory inquiries</h2>
+            <h2>
+              {t("set.inquiries")}{" "}
+              <span className="inquiry-status">{t("set.open", { count: openInquiries.length })}</span>
+            </h2>
+            <label className="inline-check">
+              <input
+                checked={showDecided}
+                onChange={(event) => setShowDecided(event.target.checked)}
+                type="checkbox"
+              />
+              {t("set.showDecided")}
+            </label>
           </div>
-          {inquiryError && <p className="field-error" style={{ padding: "0 24px" }}>{inquiryError}</p>}
-          <div className="matter-list">
-            {inquiriesQuery.data.map((inquiry) => (
-              <article className="matter-row" key={inquiry.id} style={{ gridTemplateColumns: "minmax(0,1fr) auto" }}>
-                <div className="matter-info">
-                  <strong>
-                    {inquiry.name} <small>({inquiry.email}{inquiry.phone ? `, ${inquiry.phone}` : ""})</small>
-                  </strong>
-                  <span>{inquiry.message}</span>
-                </div>
-                <span className="due" style={{ gap: 10 }}>
-                  {new Date(inquiry.created_at).toLocaleDateString()}
-                  {inquiry.is_accepted ? (
-                    <span className="status-pill confirmed">Client</span>
-                  ) : inquiry.can_accept ? (
-                    <button
-                      className="small-button primary"
-                      disabled={acceptingInquiryId === inquiry.id}
-                      onClick={() => handleAcceptInquiry(inquiry.id)}
-                      type="button"
-                    >
-                      <UserCheck size={14} aria-hidden="true" />{" "}
-                      {acceptingInquiryId === inquiry.id ? "Accepting..." : "Accept as client"}
-                    </button>
-                  ) : null}
-                </span>
-              </article>
+          {visibleInquiries.length === 0 && (
+            <p className="empty-state" style={{ padding: "0 24px 16px" }}>
+              {t("set.noOpen")}
+            </p>
+          )}
+          <div className="inquiry-list">
+            {visibleInquiries.map((inquiry) => (
+              <InquiryReview inquiry={inquiry} key={inquiry.id} />
             ))}
           </div>
         </section>
@@ -328,13 +221,10 @@ export default function SettingsPage() {
       {isFirm && (
         <section className="panel matters-panel" style={{ marginTop: 24 }}>
           <div className="panel-heading">
-            <h2>Team</h2>
+            <h2>{t("set.team")}</h2>
           </div>
           <div className="settings-body">
-            <p className="subtle">
-              Add lawyers directly under {organization?.name}. They get immediate access and set
-              their own password the first time they sign in.
-            </p>
+            <p className="subtle">{t("set.teamLead", { firm: organization?.name ?? "" })}</p>
 
             <div className="matter-list" style={{ marginTop: 12 }}>
               {teamQuery.data?.map((member) => (
@@ -354,19 +244,19 @@ export default function SettingsPage() {
               <input
                 className="text-input"
                 onChange={(event) => setNewMemberFirstName(event.target.value)}
-                placeholder="First name"
+                placeholder={t("common.firstName")}
                 value={newMemberFirstName}
               />
               <input
                 className="text-input"
                 onChange={(event) => setNewMemberLastName(event.target.value)}
-                placeholder="Last name"
+                placeholder={t("common.lastName")}
                 value={newMemberLastName}
               />
               <input
                 className="text-input"
                 onChange={(event) => setNewMemberEmail(event.target.value)}
-                placeholder="Email"
+                placeholder={t("common.email")}
                 type="email"
                 value={newMemberEmail}
               />
@@ -375,7 +265,7 @@ export default function SettingsPage() {
                 onChange={(event) => setNewMemberRoleId(event.target.value)}
                 value={newMemberRoleId}
               >
-                <option value="">Select role...</option>
+                <option value="">{t("set.selectRole")}</option>
                 {rolesQuery.data?.map((role) => (
                   <option key={role.id} value={role.id}>
                     {role.name}
@@ -395,7 +285,7 @@ export default function SettingsPage() {
                 type="button"
               >
                 <UserPlus size={14} aria-hidden="true" />{" "}
-                {createTeamMember.isPending ? "Adding..." : "Add lawyer"}
+                {createTeamMember.isPending ? t("set.adding") : t("set.addLawyer")}
               </button>
             </div>
             {teamError && <p className="field-error">{teamError}</p>}
@@ -405,17 +295,19 @@ export default function SettingsPage() {
 
       <section className="panel matters-panel" style={{ marginTop: 24 }}>
         <div className="panel-heading">
-          <h2>Billing &amp; plan</h2>
+          <h2>{t("set.billing")}</h2>
         </div>
         <div className="settings-body">
           {subscription && (
             <p className="subtle">
-              Current plan: <strong>{subscription.plan.name}</strong> (
+              {t("set.currentPlan")} <strong>{subscription.plan.name}</strong> (
               <span className={`status-pill ${subscription.status === "ACTIVE" ? "approved" : "needs-review"}`}>
-                {subscription.status}
+                {tEnum("subStatus", subscription.status)}
               </span>
-              ) &middot; Seats used: {subscription.seats_used ?? "-"}
-              {subscription.plan.seat_limit !== null ? ` / ${subscription.plan.seat_limit}` : " (unlimited)"}
+              ) &middot; {t("set.seatsUsed", { used: subscription.seats_used ?? "-" })}
+              {subscription.plan.seat_limit !== null
+                ? ` / ${subscription.plan.seat_limit}`
+                : ` ${t("set.unlimited")}`}
             </p>
           )}
           {billingError && <p className="field-error">{billingError}</p>}
@@ -426,12 +318,20 @@ export default function SettingsPage() {
                 <p className="pricing-price">{formatPrice(plan)}</p>
                 <p className="subtle">{plan.description}</p>
                 <ul className="pricing-features">
-                  <li>{plan.seat_limit === null ? "Unlimited seats" : `${plan.seat_limit} seats`}</li>
-                  <li>{plan.matter_limit === null ? "Unlimited active matters" : `${plan.matter_limit} active matters`}</li>
+                  <li>
+                    {plan.seat_limit === null
+                      ? t("pricing.unlimitedSeats")
+                      : t("pricing.seats", { count: plan.seat_limit })}
+                  </li>
+                  <li>
+                    {plan.matter_limit === null
+                      ? t("pricing.unlimitedMatters")
+                      : t("pricing.matters", { count: plan.matter_limit })}
+                  </li>
                 </ul>
                 {subscription?.plan.code === plan.code ? (
                   <button className="small-button" disabled type="button">
-                    Current plan
+                    {t("set.currentPlanButton")}
                   </button>
                 ) : (
                   <button
@@ -440,7 +340,7 @@ export default function SettingsPage() {
                     onClick={() => handleSubscribe(plan.code)}
                     type="button"
                   >
-                    {plan.code === "ENTERPRISE" ? "Contact sales" : "Choose plan"}
+                    {plan.code === "ENTERPRISE" ? t("pricing.contactSales") : t("set.choosePlan")}
                   </button>
                 )}
               </article>
@@ -454,7 +354,7 @@ export default function SettingsPage() {
               style={{ marginTop: 16 }}
               type="button"
             >
-              Cancel and downgrade to Free
+              {t("set.cancelPlan")}
             </button>
           )}
         </div>

@@ -159,8 +159,9 @@ def due_reminders(*, as_of=None) -> list[DeadlineReminder]:
     """Unsent, past-due reminders; apps.court_prep.tasks.dispatch_due_reminders dispatches them."""
     as_of = as_of or timezone.now()
     return list(
-        DeadlineReminder.objects.filter(scheduled_for__lte=as_of, sent_at__isnull=True)
-        .select_related("deadline__matter__lead_lawyer__user")
+        DeadlineReminder.objects.filter(
+            scheduled_for__lte=as_of, sent_at__isnull=True
+        ).select_related("deadline__matter__lead_lawyer__user")
     )
 
 

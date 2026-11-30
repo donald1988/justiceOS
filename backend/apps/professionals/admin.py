@@ -1,0 +1,88 @@
+from django.contrib import admin, messages
+
+from .models import DirectoryInquiry, LegalProfessional, ProfessionalCredential
+from .services import review_credential
+
+
+@admin.register(ProfessionalCredential)
+class ProfessionalCredentialAdmin(admin.ModelAdmin):
+    """Platform-staff review queue: verify a claimed licence against the issuing authority's
+    public register before approving. Approval is what lets the directory show "Verified"."""
+
+    list_display = (
+        "legal_professional",
+        "credential_type",
+        "jurisdiction_label",
+        "identifier",
+        "expires_at",
+        "status",
+        "created_at",
+    )
+    list_filter = ("status", "credential_type")
+    search_fields = (
+        "identifier",
+        "jurisdiction_label",
+        "legal_professional__user__email",
+        "legal_professional__user__last_name",
+        "legal_professional__organization__name",
+    )
+    readonly_fields = (
+        "legal_professional",
+        "credential_type",
+        "jurisdiction",
+        "jurisdiction_label",
+        "issuing_authority",
+        "identifier",
+        "issued_at",
+        "expires_at",
+        "status",
+        "is_verified",
+        "verified_at",
+        "verified_by",
+        "created_at",
+    )
+    fields = (*readonly_fields, "review_note")
+    actions = ("approve_selected", "reject_selected")
+    list_select_related = ("legal_professional__user", "legal_professional__organization")
+
+    def has_add_permission(self, request):  # claims come from professionals, not staff
+        return False
+
+    def _review(self, request, queryset, approve: bool):
+        for credential in queryset:
+            review_credential(
+                credential=credential,
+                reviewer=request.user,
+                approve=approve,
+                note=credential.review_note,
+            )
+        verb = "verified" if approve else "rejected"
+        self.message_user(request, f"{queryset.count()} credential(s) {verb}.", messages.SUCCESS)
+
+    @admin.action(description="Verify selected credentials")
+    def approve_selected(self, request, queryset):
+        self._review(request, queryset, approve=True)
+
+    @admin.action(description="Reject selected credentials")
+    def reject_selected(self, request, queryset):
+        self._review(request, queryset, approve=False)
+
+
+@admin.register(LegalProfessional)
+class LegalProfessionalAdmin(admin.ModelAdmin):
+    list_display = ("user", "organization", "professional_type", "is_public_listed", "created_at")
+    list_filter = ("is_public_listed", "professional_type")
+    search_fields = ("user__email", "user__last_name", "organization__name")
+    list_select_related = ("user", "organization", "professional_type")
+    readonly_fields = ("organization", "user", "created_at", "updated_at")
+
+
+@admin.register(DirectoryInquiry)
+class DirectoryInquiryAdmin(admin.ModelAdmin):
+    list_display = ("name", "organization", "legal_professional", "status", "created_at")
+    list_filter = ("status",)
+    search_fields = ("name", "email", "organization__name")
+    readonly_fields = [field.name for field in DirectoryInquiry._meta.fields]
+
+    def has_add_permission(self, request):
+        return False

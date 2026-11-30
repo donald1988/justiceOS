@@ -6,6 +6,7 @@ import { useState } from "react";
 import { Download, FileStack, Plus, ShieldAlert } from "lucide-react";
 
 import { apiRequest, ApiError, formatApiErrorDetail } from "@/lib/api-client";
+import { useI18n } from "@/lib/i18n";
 import type { DocumentTemplate, Matter, MatterDocument } from "@/lib/types";
 
 type UploadForm = {
@@ -23,6 +24,7 @@ type TemplateForm = {
 
 export default function DocumentsPage() {
   const queryClient = useQueryClient();
+  const { t, tEnum } = useI18n();
   const [formError, setFormError] = useState<string | null>(null);
   const [templateFormError, setTemplateFormError] = useState<string | null>(null);
   const [applyError, setApplyError] = useState<string | null>(null);
@@ -57,7 +59,7 @@ export default function DocumentsPage() {
     setFormError(null);
     const file = values.file?.[0];
     if (!file) {
-      setFormError("Choose a file to upload.");
+      setFormError(t("docs.chooseFile"));
       return;
     }
     const formData = new FormData();
@@ -74,7 +76,7 @@ export default function DocumentsPage() {
           ? typeof error.detail === "object" && error.detail && "detail" in (error.detail as object)
             ? String((error.detail as { detail: string }).detail)
             : String(error.detail)
-          : "Upload failed."
+          : t("docs.uploadFailed")
       );
     }
   });
@@ -87,7 +89,7 @@ export default function DocumentsPage() {
       await queryClient.invalidateQueries({ queryKey: ["document-templates"] });
     } catch (error) {
       setTemplateFormError(
-        error instanceof ApiError ? formatApiErrorDetail(error.detail) : "Could not save template."
+        error instanceof ApiError ? formatApiErrorDetail(error.detail) : t("docs.saveFailed")
       );
     }
   });
@@ -95,7 +97,7 @@ export default function DocumentsPage() {
   async function handleApplyTemplate(templateId: string) {
     setApplyError(null);
     if (!applyMatterId) {
-      setApplyError("Choose a matter first.");
+      setApplyError(t("docs.chooseMatter"));
       return;
     }
     setApplyingTemplateId(templateId);
@@ -107,7 +109,7 @@ export default function DocumentsPage() {
       await queryClient.invalidateQueries({ queryKey: ["documents"] });
     } catch (error) {
       setApplyError(
-        error instanceof ApiError ? formatApiErrorDetail(error.detail) : "Could not apply template."
+        error instanceof ApiError ? formatApiErrorDetail(error.detail) : t("docs.applyFailed")
       );
     } finally {
       setApplyingTemplateId(null);
@@ -118,37 +120,38 @@ export default function DocumentsPage() {
     <>
       <section className="welcome-row">
         <div>
-          <p className="eyebrow">Case documents</p>
-          <h1>Documents</h1>
+          <p className="eyebrow">{t("docs.eyebrow")}</p>
+          <h1>{t("docs.title")}</h1>
         </div>
       </section>
 
       <section className="dashboard-grid">
         <section className="panel matters-panel">
           <div className="panel-heading">
-            <h2>All documents</h2>
+            <h2>{t("docs.all")}</h2>
           </div>
           <div className="matter-list">
-            {documentsQuery.data?.length === 0 && <p className="empty-state">No documents yet.</p>}
+            {documentsQuery.data?.length === 0 && <p className="empty-state">{t("docs.empty")}</p>}
             {documentsQuery.data?.map((document) => (
               <article className="matter-row" key={document.id}>
                 <span className="matter-status" aria-hidden="true" />
                 <div className="matter-info">
                   <strong>{document.title}</strong>
                   <span>
-                    {document.category} <b>&middot;</b> {document.classification}
+                    {tEnum("docCategory", document.category)} <b>&middot;</b>{" "}
+                    {tEnum("docClass", document.classification)}
                   </span>
                 </div>
                 <span className="due">
                   {document.latest_version?.processing_status === "REJECTED" && (
                     <ShieldAlert size={14} aria-hidden="true" />
                   )}
-                  {document.latest_version?.processing_status ?? "PENDING"}
+                  {tEnum("processing", document.latest_version?.processing_status ?? "PENDING")}
                   {document.latest_version?.processing_status === "AVAILABLE" && (
                     <a
                       className="small-button"
                       href={`/api/v1/documents/${document.id}/download/`}
-                      title="Download"
+                      title={t("ws.download")}
                     >
                       <Download size={14} aria-hidden="true" />
                     </a>
@@ -161,14 +164,14 @@ export default function DocumentsPage() {
 
         <section className="panel calendar-panel">
           <div className="panel-heading">
-            <h2>Upload document</h2>
+            <h2>{t("docs.upload")}</h2>
           </div>
           <form className="simple-form" onSubmit={onSubmit}>
             <label className="field-label" htmlFor="matter_id">
-              Matter
+              {t("ws.matter")}
             </label>
             <select className="text-input" id="matter_id" {...register("matter_id", { required: true })}>
-              <option value="">Select a matter</option>
+              <option value="">{t("docs.selectMatter")}</option>
               {mattersQuery.data?.map((matter) => (
                 <option key={matter.id} value={matter.id}>
                   {matter.title}
@@ -177,19 +180,29 @@ export default function DocumentsPage() {
             </select>
 
             <label className="field-label" htmlFor="title">
-              Title
+              {t("ws.title")}
             </label>
             <input className="text-input" id="title" {...register("title", { required: true })} />
 
             <label className="field-label" htmlFor="file">
-              File
+              {t("docs.file")}
             </label>
-            <input className="text-input" id="file" type="file" {...register("file", { required: true })} />
+            <input
+              className="text-input"
+              id="file"
+              type="file"
+              accept=".pdf,.doc,.docx,.odt,.rtf,.txt,.md,.csv,.xls,.xlsx,.ods,.ppt,.pptx,.odp,.eml,.msg,.png,.jpg,.jpeg,.gif,.webp,.tif,.tiff,.heic"
+              aria-describedby="file-hint"
+              {...register("file", { required: true })}
+            />
+            <p className="muted small-note" id="file-hint">
+              {t("docs.fileHint")}
+            </p>
 
             {formError && <p className="field-error">{formError}</p>}
 
             <button className="new-button auth-submit" disabled={isSubmitting} type="submit">
-              <Plus size={16} aria-hidden="true" /> Upload
+              <Plus size={16} aria-hidden="true" /> {t("docs.uploadButton")}
             </button>
           </form>
         </section>
@@ -199,8 +212,8 @@ export default function DocumentsPage() {
         <section className="panel matters-panel">
           <div className="panel-heading">
             <div>
-              <p className="eyebrow">Reusable drafts</p>
-              <h2>Template library</h2>
+              <p className="eyebrow">{t("docs.templatesEyebrow")}</p>
+              <h2>{t("docs.templates")}</h2>
             </div>
           </div>
           <div className="settings-body">
@@ -210,7 +223,7 @@ export default function DocumentsPage() {
                 onChange={(event) => setApplyMatterId(event.target.value)}
                 value={applyMatterId}
               >
-                <option value="">Apply to matter...</option>
+                <option value="">{t("docs.applyTo")}</option>
                 {mattersQuery.data?.map((matter) => (
                   <option key={matter.id} value={matter.id}>
                     {matter.title}
@@ -222,7 +235,7 @@ export default function DocumentsPage() {
           </div>
           <div className="matter-list">
             {templatesQuery.data?.length === 0 && (
-              <p className="empty-state">No templates yet. Create one to reuse across matters.</p>
+              <p className="empty-state">{t("docs.noTemplates")}</p>
             )}
             {templatesQuery.data?.map((template) => (
               <article
@@ -234,7 +247,7 @@ export default function DocumentsPage() {
                 <div className="matter-info">
                   <strong>{template.title}</strong>
                   <span>
-                    {template.category}
+                    {tEnum("docCategory", template.category)}
                     {template.practice_area_name && (
                       <>
                         {" "}
@@ -250,7 +263,7 @@ export default function DocumentsPage() {
                   type="button"
                 >
                   <FileStack size={14} aria-hidden="true" />{" "}
-                  {applyingTemplateId === template.id ? "Applying..." : "Use template"}
+                  {applyingTemplateId === template.id ? t("docs.applying") : t("docs.useTemplate")}
                 </button>
               </article>
             ))}
@@ -259,11 +272,11 @@ export default function DocumentsPage() {
 
         <section className="panel calendar-panel">
           <div className="panel-heading">
-            <h2>New template</h2>
+            <h2>{t("docs.newTemplate")}</h2>
           </div>
           <form className="simple-form" onSubmit={onCreateTemplate}>
             <label className="field-label" htmlFor="template-title">
-              Title
+              {t("ws.title")}
             </label>
             <input
               className="text-input"
@@ -272,23 +285,23 @@ export default function DocumentsPage() {
             />
 
             <label className="field-label" htmlFor="template-category">
-              Category
+              {t("docs.category")}
             </label>
             <select className="text-input" id="template-category" {...registerTemplate("category")}>
-              <option value="OTHER">Other</option>
-              <option value="PLEADINGS">Pleadings</option>
-              <option value="CONTRACTS">Contracts</option>
-              <option value="CORRESPONDENCE">Correspondence</option>
-              <option value="DISCOVERY">Discovery</option>
+              {["OTHER", "PLEADINGS", "CONTRACTS", "CORRESPONDENCE", "DISCOVERY"].map((code) => (
+                <option key={code} value={code}>
+                  {tEnum("docCategory", code)}
+                </option>
+              ))}
             </select>
 
             <label className="field-label" htmlFor="template-description">
-              Description
+              {t("docs.description")}
             </label>
             <input className="text-input" id="template-description" {...registerTemplate("description")} />
 
             <label className="field-label" htmlFor="template-body">
-              Draft content
+              {t("docs.draft")}
             </label>
             <textarea
               className="text-input"
@@ -300,7 +313,7 @@ export default function DocumentsPage() {
             {templateFormError && <p className="field-error">{templateFormError}</p>}
 
             <button className="new-button auth-submit" disabled={isSubmittingTemplate} type="submit">
-              <Plus size={16} aria-hidden="true" /> Save template
+              <Plus size={16} aria-hidden="true" /> {t("docs.saveTemplate")}
             </button>
           </form>
         </section>

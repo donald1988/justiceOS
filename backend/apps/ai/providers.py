@@ -139,6 +139,21 @@ def _tokenize(text: str) -> list[str]:
     return _TOKEN_RE.findall(text.lower())
 
 
+# Function words that carry no meaning for sentence selection. Only used for on-the-fly
+# extractive ranking, never for stored chunk embeddings (changing those would need a re-index).
+_STOPWORDS = frozenset(
+    "a an and any are as at be by can do does for from has have how in is it its may must of "
+    "on or our shall that the their there this to under was we what when where which who why "
+    "will with within".split()
+)
+# A quoted sentence must score at least this share of the best sentence (and a minimum).
+_RELATIVE_FLOOR, _ABSOLUTE_FLOOR = 0.6, 0.1
+
+
+def _content_embed(text: str) -> list[float]:
+    return _hash_embed(" ".join(t for t in _tokenize(text) if t not in _STOPWORDS))
+
+
 def _hash_embed(text: str, dimensions: int = _EMBEDDING_DIMENSIONS) -> list[float]:
     """Deterministic, dependency-free bag-of-words hashing vector — no external API calls."""
     vector = [0.0] * dimensions
@@ -209,20 +224,30 @@ class LocalExtractiveAIProvider:
                 content=content, provider="local", model="local-extractive-v1"
             )
 
-        query_vector = _hash_embed(request.prompt)
-        sentences: list[str] = []
-        for chunk_text in request.context_chunks:
-            sentences.extend(s.strip() for s in _SENTENCE_RE.split(chunk_text) if s.strip())
-        ranked = sorted(
-            sentences,
-            key=lambda sentence: _cosine_similarity(query_vector, _hash_embed(sentence)),
+        query_vector = _content_embed(request.prompt)
+        # (sentence, index of the chunk it came from) so citations name only quoted chunks.
+        sentences: list[tuple[str, int]] = []
+        for chunk_index, chunk_text in enumerate(request.context_chunks):
+            sentences.extend(
+                (s.strip(), chunk_index) for s in _SENTENCE_RE.split(chunk_text) if s.strip()
+            )
+        scored = sorted(
+            (
+                (_cosine_similarity(query_vector, _content_embed(sentence)), sentence, index)
+                for sentence, index in sentences
+            ),
+            key=lambda item: item[0],
             reverse=True,
         )
-        top_sentences = ranked[:3]
+        best = scored[0][0] if scored else 0.0
+        floor = max(_ABSOLUTE_FLOOR, best * _RELATIVE_FLOOR)
+        top = [(sentence, index) for score, sentence, index in scored[:3] if score >= floor]
+        top_sentences = [sentence for sentence, _index in top]
+        cited = tuple(sorted({index for _sentence, index in top}))
         quoted = (
             " ".join(f"“{sentence}”" for sentence in top_sentences)
             if top_sentences
-            else "(no matching passages found)"
+            else "(no passage in the authorized sources clearly answers this)"
         )
         preamble = "[UNVERIFIED AI DRAFT — requires attorney review] "
         if request.professional_context:
@@ -234,6 +259,7 @@ class LocalExtractiveAIProvider:
             model="local-extractive-v1",
             token_usage=len(request.prompt.split()),
             estimated_cost=0.0,
+            cited_context_indexes=cited,
         )
 
 

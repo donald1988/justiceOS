@@ -26,3 +26,8 @@ frontend/out/
 coverage.xml
 htmlcov/
 *.log
+# Uploaded document storage (local dev); never commit client files
+backend/media/
+
+# Python packaging build output
+*.egg-info/

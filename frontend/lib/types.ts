@@ -13,6 +13,7 @@ export type UserProfile = {
   direction: "ltr" | "rtl";
   locale: string;
   timezone: string;
+  search_preferences?: Record<string, unknown>;
 };
 
 export type LaunchStatus = "AVAILABLE" | "BETA" | "WAITLIST";
@@ -36,7 +37,32 @@ export type Country = {
   supranational_bodies: string[];
   professional_title: string;
   bar_authority: string;
+  /** Division levels the search UI shows before the city ([] = direct city search). */
+  search_levels: string[];
+  /** Full internal administrative tree, outermost first. */
+  division_levels: string[];
 };
+
+export type Division = {
+  id: string;
+  code: string;
+  level: string;
+  name: string;
+  parent_id: string | null;
+};
+
+export type CityPathItem = { id: string; code: string; level: string; name: string };
+
+export type City = {
+  id: string;
+  country: string;
+  name: string;
+  division_id: string | null;
+  path: CityPathItem[];
+  population: number | null;
+};
+
+export type CityRef = { id: string; name: string; country: string; path: CityPathItem[] };
 
 export type Language = {
   code: string;
@@ -99,6 +125,7 @@ export type LegalProfessional = {
   bio: string;
   years_of_experience: number | null;
   public_location: string;
+  city: CityRef | null;
   is_public_listed: boolean;
   default_jurisdiction: Jurisdiction | null;
   preferred_language: string;
@@ -292,6 +319,150 @@ export type PublicProfessional = {
   years_of_experience: number | null;
   public_location: string;
   practice_areas: string[];
+  professional_name: string;
+  city: CityRef | null;
+  is_verified: boolean;
+  verified_credentials: {
+    credential_type: CredentialType;
+    credential_type_label: string;
+    jurisdiction_label: string;
+  }[];
+  accepts_online_booking: boolean;
+};
+
+export type ServiceGuide = {
+  id: string;
+  code: string;
+  display_name: string;
+  summary: string;
+  typical_matters: string[];
+  preparation_checklist: string[];
+  listed_professionals: number;
+};
+
+export type ConflictHit = {
+  searched_name: string;
+  searched_as: "prospect" | "other_party";
+  matched_name: string;
+  source: "client" | "inquiry_other_party" | "inquiry_prospect";
+  severity: "conflict" | "info";
+  explanation: string;
+  matter_roles: { matter_title: string; role: string; matter_status: string }[];
+};
+
+export type ConflictScreen = {
+  searched: string[];
+  conflicts: ConflictHit[];
+  info: ConflictHit[];
+  notice: string;
+};
+
+export type InquiryUrgency = "" | "ROUTINE" | "SOON" | "URGENT";
+
+export type InquiryTriage = {
+  summary: string;
+  practice_area: string;
+  confidence: "low" | "medium" | "high";
+  urgency: "ROUTINE" | "SOON" | "URGENT";
+  urgency_signals: string[];
+  missing_information: string[];
+  suggested_questions: string[];
+  provider: string;
+  model: string;
+  generated_at: string;
+  output_id: string;
+};
+
+export type InvoiceStatus = "DRAFT" | "ISSUED" | "PARTIALLY_PAID" | "PAID" | "VOID";
+export type PaymentMethod = "CARD" | "BANK_TRANSFER" | "MOBILE_MONEY" | "CASH" | "CHECK" | "OTHER";
+
+export type InvoiceLine = {
+  id: string;
+  position: number;
+  kind: "FEE" | "TIME" | "EXPENSE";
+  description: string;
+  quantity: string;
+  unit_price_minor: number;
+  tax_rate_bps: number;
+  amount_minor: number;
+  tax_minor: number;
+};
+
+export type InvoicePayment = {
+  id: string;
+  amount_minor: number;
+  currency_code: string;
+  method: PaymentMethod;
+  status: "PENDING" | "SUCCEEDED" | "FAILED";
+  reference: string;
+  received_at: string | null;
+  created_at: string;
+};
+
+export type Invoice = {
+  id: string;
+  number: string | null;
+  status: InvoiceStatus;
+  client: string;
+  client_name: string;
+  matter: string | null;
+  matter_title: string | null;
+  organization_name: string;
+  currency_code: string;
+  currency_exponent: number;
+  issue_date: string | null;
+  due_date: string | null;
+  is_overdue: boolean;
+  notes: string;
+  subtotal_minor: number;
+  tax_minor: number;
+  total_minor: number;
+  amount_paid_minor: number;
+  balance_minor: number;
+  lines: InvoiceLine[];
+  payments: InvoicePayment[];
+  created_at: string;
+};
+
+export type AppNotification = {
+  id: string;
+  kind: string;
+  params: Record<string, string | number | boolean>;
+  title: string;
+  body: string;
+  link: string;
+  is_read: boolean;
+  created_at: string;
+};
+
+export type Paginated<T> = {
+  count: number;
+  next: string | null;
+  previous: string | null;
+  results: T[];
+};
+
+export type CredentialType =
+  | "BAR_ADMISSION"
+  | "PRACTICE_LICENSE"
+  | "NOTARY_COMMISSION"
+  | "CERTIFICATION"
+  | "OTHER";
+
+export type ProfessionalCredential = {
+  id: string;
+  credential_type: CredentialType;
+  jurisdiction_code: string | null;
+  jurisdiction_label: string;
+  issuing_authority: string;
+  identifier: string;
+  issued_at: string | null;
+  expires_at: string | null;
+  status: "PENDING" | "VERIFIED" | "REJECTED";
+  is_verified: boolean;
+  verified_at: string | null;
+  review_note: string;
+  created_at: string;
 };
 
 export type DocumentTemplate = {
@@ -311,9 +482,18 @@ export type DirectoryInquiry = {
   email: string;
   phone: string;
   message: string;
+  practice_area_name: string | null;
+  urgency: InquiryUrgency;
+  known_deadline: string | null;
+  other_parties: string[];
+  notice_acknowledged_at: string | null;
+  ai_triage: InquiryTriage | Record<string, never>;
+  status: "NEW" | "ACCEPTED" | "DECLINED";
+  decided_at: string | null;
   created_at: string;
   is_accepted: boolean;
   can_accept: boolean;
+  can_decline: boolean;
 };
 
 export type OrganizationRole = {

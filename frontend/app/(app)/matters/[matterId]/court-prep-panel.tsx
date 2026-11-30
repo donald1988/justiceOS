@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarClock, ChevronDown, ChevronUp, ListChecks } from "lucide-react";
 
 import { apiRequest, ApiError, formatApiErrorDetail } from "@/lib/api-client";
+import { useI18n } from "@/lib/i18n";
 import type { CourtEvent, CourtPreparationItem } from "@/lib/types";
 
 const EVENT_TYPES: CourtEvent["event_type"][] = [
@@ -31,15 +32,10 @@ function minDateTimeLocal(): string {
   return now.toISOString().slice(0, 16);
 }
 
-function formatDateTime(value: string): string {
-  return new Date(value).toLocaleString(undefined, {
-    dateStyle: "medium",
-    timeStyle: "short",
-  });
-}
 
 function PreparationItems({ eventId }: { eventId: string }) {
   const queryClient = useQueryClient();
+  const { t, tEnum } = useI18n();
   const [itemType, setItemType] = useState<CourtPreparationItem["item_type"]>("TASK");
   const [description, setDescription] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -66,7 +62,7 @@ function PreparationItems({ eventId }: { eventId: string }) {
       setDescription("");
       await refresh();
     } catch (submitError) {
-      setError(submitError instanceof ApiError ? String(submitError.detail) : "Could not add checklist item.");
+      setError(submitError instanceof ApiError ? String(submitError.detail) : t("court.addFailed"));
     }
   }
 
@@ -79,7 +75,7 @@ function PreparationItems({ eventId }: { eventId: string }) {
       });
       await refresh();
     } catch (submitError) {
-      setError(submitError instanceof ApiError ? String(submitError.detail) : "Could not update item.");
+      setError(submitError instanceof ApiError ? String(submitError.detail) : t("court.updateFailed"));
     }
   }
 
@@ -89,10 +85,10 @@ function PreparationItems({ eventId }: { eventId: string }) {
         <label className={item.is_complete ? "prep-item complete" : "prep-item"} key={item.id}>
           <input checked={item.is_complete} onChange={() => handleToggle(item)} type="checkbox" />
           <strong>{item.description}</strong>
-          <span className="subtle">{item.item_type}</span>
+          <span className="subtle">{tEnum("itemType", item.item_type)}</span>
         </label>
       ))}
-      {itemsQuery.data?.length === 0 && <p className="empty-state">No checklist items yet.</p>}
+      {itemsQuery.data?.length === 0 && <p className="empty-state">{t("court.noItems")}</p>}
 
       <form className="inline-form" onSubmit={handleAddItem}>
         <select
@@ -102,18 +98,18 @@ function PreparationItems({ eventId }: { eventId: string }) {
         >
           {ITEM_TYPES.map((type) => (
             <option key={type} value={type}>
-              {type}
+              {tEnum("itemType", type)}
             </option>
           ))}
         </select>
         <input
           className="text-input"
           onChange={(event) => setDescription(event.target.value)}
-          placeholder="Add a checklist item"
+          placeholder={t("court.addItem")}
           value={description}
         />
         <button className="small-button primary" type="submit">
-          Add
+          {t("ws.add")}
         </button>
       </form>
       {error && <p className="field-error">{error}</p>}
@@ -123,6 +119,9 @@ function PreparationItems({ eventId }: { eventId: string }) {
 
 export default function CourtPrepPanel({ matterId }: { matterId: string }) {
   const queryClient = useQueryClient();
+  const { t, tEnum, language } = useI18n();
+  const formatDateTime = (value: string) =>
+    new Date(value).toLocaleString(language, { dateStyle: "medium", timeStyle: "short" });
   const [expandedEventId, setExpandedEventId] = useState<string | null>(null);
   const [eventType, setEventType] = useState<CourtEvent["event_type"]>("HEARING");
   const [scheduledAt, setScheduledAt] = useState("");
@@ -137,7 +136,7 @@ export default function CourtPrepPanel({ matterId }: { matterId: string }) {
   async function handleCreate(event: React.FormEvent) {
     event.preventDefault();
     if (!scheduledAt) {
-      setError("Choose a date and time.");
+      setError(t("court.chooseDate"));
       return;
     }
     setError(null);
@@ -154,7 +153,7 @@ export default function CourtPrepPanel({ matterId }: { matterId: string }) {
       setLocation("");
       await queryClient.invalidateQueries({ queryKey: ["court-events", matterId] });
     } catch (submitError) {
-      setError(submitError instanceof ApiError ? formatApiErrorDetail(submitError.detail) : "Could not create court event.");
+      setError(submitError instanceof ApiError ? formatApiErrorDetail(submitError.detail) : t("court.createFailed"));
     }
   }
 
@@ -164,13 +163,13 @@ export default function CourtPrepPanel({ matterId }: { matterId: string }) {
     <section className="panel matters-panel">
       <div className="panel-heading">
         <div>
-          <p className="eyebrow">Court preparation</p>
-          <h2>Upcoming events</h2>
+          <p className="eyebrow">{t("court.eyebrow")}</p>
+          <h2>{t("court.title")}</h2>
         </div>
       </div>
 
       <div className="matter-list">
-        {events.length === 0 && <p className="empty-state">No court events scheduled yet.</p>}
+        {events.length === 0 && <p className="empty-state">{t("court.empty")}</p>}
         {events.map((event) => {
           const expanded = expandedEventId === event.id;
           return (
@@ -182,16 +181,17 @@ export default function CourtPrepPanel({ matterId }: { matterId: string }) {
               >
                 <div className="matter-info">
                   <strong>
-                    <CalendarClock size={14} aria-hidden="true" /> {event.event_type} &middot; {formatDateTime(event.scheduled_at)}
+                    <CalendarClock size={14} aria-hidden="true" /> {tEnum("eventType", event.event_type)} &middot;{" "}
+                    {formatDateTime(event.scheduled_at)}
                   </strong>
-                  <span>{event.location || "Location not set"}</span>
+                  <span>{event.location || t("court.noLocation")}</span>
                   {event.status !== "SCHEDULED" && (
-                    <span className={`status-pill ${STATUS_PILL_CLASS[event.status]}`}>{event.status}</span>
+                    <span className={`status-pill ${STATUS_PILL_CLASS[event.status]}`}>{tEnum("eventStatus", event.status)}</span>
                   )}
                   <span className="readiness-bar" aria-hidden="true">
                     <i style={{ width: `${event.readiness_percentage}%` }} />
                   </span>
-                  <span className="subtle">{event.readiness_percentage}% ready</span>
+                  <span className="subtle">{t("court.ready", { percent: event.readiness_percentage })}</span>
                 </div>
                 {expanded ? <ChevronUp size={16} aria-hidden="true" /> : <ChevronDown size={16} aria-hidden="true" />}
               </button>
@@ -203,7 +203,7 @@ export default function CourtPrepPanel({ matterId }: { matterId: string }) {
 
       <form className="simple-form" onSubmit={handleCreate}>
         <label className="field-label" htmlFor="event-type">
-          New court event
+          {t("court.new")}
         </label>
         <select
           className="text-input"
@@ -213,13 +213,13 @@ export default function CourtPrepPanel({ matterId }: { matterId: string }) {
         >
           {EVENT_TYPES.map((type) => (
             <option key={type} value={type}>
-              {type}
+              {tEnum("eventType", type)}
             </option>
           ))}
         </select>
 
         <label className="field-label" htmlFor="event-scheduled-at">
-          Date and time
+          {t("court.when")}
         </label>
         <input
           className="text-input"
@@ -231,7 +231,7 @@ export default function CourtPrepPanel({ matterId }: { matterId: string }) {
         />
 
         <label className="field-label" htmlFor="event-location">
-          Location
+          {t("court.location")}
         </label>
         <input
           className="text-input"
@@ -243,7 +243,7 @@ export default function CourtPrepPanel({ matterId }: { matterId: string }) {
         {error && <p className="field-error">{error}</p>}
 
         <button className="new-button auth-submit" type="submit">
-          <ListChecks size={16} aria-hidden="true" /> Schedule event
+          <ListChecks size={16} aria-hidden="true" /> {t("court.schedule")}
         </button>
       </form>
     </section>

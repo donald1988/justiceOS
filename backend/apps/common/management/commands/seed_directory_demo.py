@@ -19,33 +19,137 @@ from apps.matters.models import Matter
 from apps.matters.services import create_matter
 from apps.organizations.services import create_organization
 from apps.professionals.models import PracticeArea, ProfessionalType
-from apps.professionals.services import create_legal_professional, set_practice_areas, update_profile_fields
+from apps.professionals.services import (
+    create_legal_professional,
+    set_practice_areas,
+    update_profile_fields,
+)
 
-DEMO_PASSWORD = "DirectoryDemo123!"
+DEMO_PASSWORD = "DirectoryDemo123!"  # noqa: S105 - documented local demo login
 DEMO_EMAIL_DOMAIN = "directory-demo.justiceos.local"
 
 FIRST_NAMES = [
-    "James", "Maria", "Robert", "Linda", "Michael", "Patricia", "David", "Jennifer",
-    "William", "Elizabeth", "Richard", "Susan", "Joseph", "Jessica", "Thomas", "Sarah",
-    "Charles", "Karen", "Daniel", "Nancy", "Matthew", "Lisa", "Anthony", "Betty",
-    "Mark", "Sandra", "Paul", "Ashley", "Steven", "Dorothy", "Andrew", "Kimberly",
-    "Kenneth", "Emily", "George", "Donna", "Edward", "Michelle", "Brian", "Carol",
-    "Priya", "Wei", "Fatima", "Carlos", "Yuki", "Amara", "Hassan", "Elena",
-    "Raj", "Sofia", "Kwame", "Mei", "Omar", "Ingrid", "Diego", "Noor",
+    "James",
+    "Maria",
+    "Robert",
+    "Linda",
+    "Michael",
+    "Patricia",
+    "David",
+    "Jennifer",
+    "William",
+    "Elizabeth",
+    "Richard",
+    "Susan",
+    "Joseph",
+    "Jessica",
+    "Thomas",
+    "Sarah",
+    "Charles",
+    "Karen",
+    "Daniel",
+    "Nancy",
+    "Matthew",
+    "Lisa",
+    "Anthony",
+    "Betty",
+    "Mark",
+    "Sandra",
+    "Paul",
+    "Ashley",
+    "Steven",
+    "Dorothy",
+    "Andrew",
+    "Kimberly",
+    "Kenneth",
+    "Emily",
+    "George",
+    "Donna",
+    "Edward",
+    "Michelle",
+    "Brian",
+    "Carol",
+    "Priya",
+    "Wei",
+    "Fatima",
+    "Carlos",
+    "Yuki",
+    "Amara",
+    "Hassan",
+    "Elena",
+    "Raj",
+    "Sofia",
+    "Kwame",
+    "Mei",
+    "Omar",
+    "Ingrid",
+    "Diego",
+    "Noor",
 ]
 
 LAST_NAMES = [
-    "Smith", "Johnson", "Williams", "Brown", "Jones", "Garcia", "Miller", "Davis",
-    "Rodriguez", "Martinez", "Hernandez", "Lopez", "Gonzalez", "Wilson", "Anderson",
-    "Thomas", "Taylor", "Moore", "Jackson", "Martin", "Lee", "Perez", "Thompson",
-    "White", "Harris", "Sanchez", "Clark", "Ramirez", "Lewis", "Robinson", "Walker",
-    "Young", "Allen", "King", "Wright", "Scott", "Torres", "Nguyen", "Hill", "Flores",
-    "Patel", "Kim", "Chen", "Okafor", "Khan", "Mensah", "Ivanov", "Haddad", "Singh",
+    "Smith",
+    "Johnson",
+    "Williams",
+    "Brown",
+    "Jones",
+    "Garcia",
+    "Miller",
+    "Davis",
+    "Rodriguez",
+    "Martinez",
+    "Hernandez",
+    "Lopez",
+    "Gonzalez",
+    "Wilson",
+    "Anderson",
+    "Thomas",
+    "Taylor",
+    "Moore",
+    "Jackson",
+    "Martin",
+    "Lee",
+    "Perez",
+    "Thompson",
+    "White",
+    "Harris",
+    "Sanchez",
+    "Clark",
+    "Ramirez",
+    "Lewis",
+    "Robinson",
+    "Walker",
+    "Young",
+    "Allen",
+    "King",
+    "Wright",
+    "Scott",
+    "Torres",
+    "Nguyen",
+    "Hill",
+    "Flores",
+    "Patel",
+    "Kim",
+    "Chen",
+    "Okafor",
+    "Khan",
+    "Mensah",
+    "Ivanov",
+    "Haddad",
+    "Singh",
 ]
 
 FIRM_SUFFIXES = [
-    "& Associates", "Law Group", "Legal", "& Partners", "Law Office", "Attorneys at Law",
-    "Law Firm", "& Co. Legal", "Legal Group", "Law Partners",
+    "& Associates",
+    "Law Group",
+    "Legal",
+    "& Partners",
+    "Law Office",
+    "Attorneys at Law",
+    "Law Firm",
+    "& Co. Legal",
+    "Legal Group",
+    "Law Partners",
 ]
 
 BIO_TEMPLATES = [
@@ -56,10 +160,18 @@ BIO_TEMPLATES = [
 ]
 
 OPPOSING_PARTIES = [
-    "Cornerstone Property Management", "Metro Holdings LLC", "Apex Industries",
-    "Riverside Associates", "National Bank Corp", "Horizon Insurance Co.",
-    "Summit Partners LLC", "Oakwood Management", "Pinnacle Logistics",
-    "Ironclad Manufacturing", "Birchwood Realty", "Crestline Group",
+    "Cornerstone Property Management",
+    "Metro Holdings LLC",
+    "Apex Industries",
+    "Riverside Associates",
+    "National Bank Corp",
+    "Horizon Insurance Co.",
+    "Summit Partners LLC",
+    "Oakwood Management",
+    "Pinnacle Logistics",
+    "Ironclad Manufacturing",
+    "Birchwood Realty",
+    "Crestline Group",
 ]
 
 MATTER_STAGES = ["Intake", "Discovery", "Negotiation", "Pre-Trial", "Trial Prep", "Settlement"]
@@ -72,23 +184,57 @@ MATTER_DESCRIPTION_TEMPLATES = [
 
 # One representative city per state/DC, used as the public_location shown in the directory.
 STATE_CITIES = {
-    "US-AL": "Birmingham, AL", "US-AK": "Anchorage, AK", "US-AZ": "Phoenix, AZ",
-    "US-AR": "Little Rock, AR", "US-CA": "Los Angeles, CA", "US-CO": "Denver, CO",
-    "US-CT": "Hartford, CT", "US-DE": "Wilmington, DE", "US-DC": "Washington, DC",
-    "US-FL": "Miami, FL", "US-GA": "Atlanta, GA", "US-HI": "Honolulu, HI",
-    "US-ID": "Boise, ID", "US-IL": "Chicago, IL", "US-IN": "Indianapolis, IN",
-    "US-IA": "Des Moines, IA", "US-KS": "Wichita, KS", "US-KY": "Louisville, KY",
-    "US-LA": "New Orleans, LA", "US-ME": "Portland, ME", "US-MD": "Baltimore, MD",
-    "US-MA": "Boston, MA", "US-MI": "Detroit, MI", "US-MN": "Minneapolis, MN",
-    "US-MS": "Jackson, MS", "US-MO": "St. Louis, MO", "US-MT": "Billings, MT",
-    "US-NE": "Omaha, NE", "US-NV": "Las Vegas, NV", "US-NH": "Manchester, NH",
-    "US-NJ": "Newark, NJ", "US-NM": "Albuquerque, NM", "US-NY": "New York, NY",
-    "US-NC": "Charlotte, NC", "US-ND": "Fargo, ND", "US-OH": "Columbus, OH",
-    "US-OK": "Oklahoma City, OK", "US-OR": "Portland, OR", "US-PA": "Philadelphia, PA",
-    "US-RI": "Providence, RI", "US-SC": "Charleston, SC", "US-SD": "Sioux Falls, SD",
-    "US-TN": "Nashville, TN", "US-TX": "Houston, TX", "US-UT": "Salt Lake City, UT",
-    "US-VT": "Burlington, VT", "US-VA": "Richmond, VA", "US-WA": "Seattle, WA",
-    "US-WV": "Charleston, WV", "US-WI": "Milwaukee, WI", "US-WY": "Cheyenne, WY",
+    "US-AL": "Birmingham, AL",
+    "US-AK": "Anchorage, AK",
+    "US-AZ": "Phoenix, AZ",
+    "US-AR": "Little Rock, AR",
+    "US-CA": "Los Angeles, CA",
+    "US-CO": "Denver, CO",
+    "US-CT": "Hartford, CT",
+    "US-DE": "Wilmington, DE",
+    "US-DC": "Washington, DC",
+    "US-FL": "Miami, FL",
+    "US-GA": "Atlanta, GA",
+    "US-HI": "Honolulu, HI",
+    "US-ID": "Boise, ID",
+    "US-IL": "Chicago, IL",
+    "US-IN": "Indianapolis, IN",
+    "US-IA": "Des Moines, IA",
+    "US-KS": "Wichita, KS",
+    "US-KY": "Louisville, KY",
+    "US-LA": "New Orleans, LA",
+    "US-ME": "Portland, ME",
+    "US-MD": "Baltimore, MD",
+    "US-MA": "Boston, MA",
+    "US-MI": "Detroit, MI",
+    "US-MN": "Minneapolis, MN",
+    "US-MS": "Jackson, MS",
+    "US-MO": "St. Louis, MO",
+    "US-MT": "Billings, MT",
+    "US-NE": "Omaha, NE",
+    "US-NV": "Las Vegas, NV",
+    "US-NH": "Manchester, NH",
+    "US-NJ": "Newark, NJ",
+    "US-NM": "Albuquerque, NM",
+    "US-NY": "New York, NY",
+    "US-NC": "Charlotte, NC",
+    "US-ND": "Fargo, ND",
+    "US-OH": "Columbus, OH",
+    "US-OK": "Oklahoma City, OK",
+    "US-OR": "Portland, OR",
+    "US-PA": "Philadelphia, PA",
+    "US-RI": "Providence, RI",
+    "US-SC": "Charleston, SC",
+    "US-SD": "Sioux Falls, SD",
+    "US-TN": "Nashville, TN",
+    "US-TX": "Houston, TX",
+    "US-UT": "Salt Lake City, UT",
+    "US-VT": "Burlington, VT",
+    "US-VA": "Richmond, VA",
+    "US-WA": "Seattle, WA",
+    "US-WV": "Charleston, WV",
+    "US-WI": "Milwaukee, WI",
+    "US-WY": "Cheyenne, WY",
 }
 
 
@@ -113,7 +259,7 @@ class Command(BaseCommand):
             )
             return
 
-        rng = random.Random(options["seed"])
+        rng = random.Random(options["seed"])  # noqa: S311 - reproducible demo data, not security
         states = list(
             Jurisdiction.objects.filter(parent__code="US", is_active=True).exclude(code="US-FED")
         )
@@ -121,7 +267,9 @@ class Command(BaseCommand):
         practice_areas = list(PracticeArea.objects.filter(is_active=True))
         if not states or not attorney_types or not practice_areas:
             self.stdout.write(
-                self.style.ERROR("Reference data (states/professional types/practice areas) missing.")
+                self.style.ERROR(
+                    "Reference data (states/professional types/practice areas) missing."
+                )
             )
             return
 
@@ -164,7 +312,9 @@ class Command(BaseCommand):
                 profile = create_legal_professional(
                     organization=organization, user=owner, professional_type=professional_type
                 )
-                chosen_areas = rng.sample(practice_areas, k=min(rng.randint(1, 3), len(practice_areas)))
+                chosen_areas = rng.sample(
+                    practice_areas, k=min(rng.randint(1, 3), len(practice_areas))
+                )
                 set_practice_areas(
                     legal_professional=profile,
                     practice_area_ids=[area.id for area in chosen_areas],
@@ -216,9 +366,7 @@ class Command(BaseCommand):
                         court=court,
                         judge=f"Hon. {rng.choice(LAST_NAMES)}",
                         stage=stage,
-                        priority=rng.choice(
-                            [choice[0] for choice in Matter.Priority.choices]
-                        ),
+                        priority=rng.choice([choice[0] for choice in Matter.Priority.choices]),
                         description=rng.choice(MATTER_DESCRIPTION_TEMPLATES).format(
                             area=area.display_name,
                             client=client.display_name,

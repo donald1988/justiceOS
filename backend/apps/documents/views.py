@@ -1,3 +1,4 @@
+from django.core.exceptions import ValidationError
 from django.http import FileResponse
 from rest_framework import permissions, status
 from rest_framework.parsers import FormParser, MultiPartParser
@@ -9,9 +10,6 @@ from apps.matters.models import Matter
 from apps.matters.policies import bulk_matter_access, has_matter_access
 from apps.organizations.models import OrganizationMembership
 from apps.organizations.policies import has_permission
-
-from django.core.exceptions import ValidationError
-
 from apps.professionals.models import PracticeArea
 
 from .models import Document, DocumentTemplate, DocumentVersion

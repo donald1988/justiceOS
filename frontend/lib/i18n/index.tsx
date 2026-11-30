@@ -1,6 +1,7 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 
 import { setRequestLanguage } from "@/lib/api-client";
 
@@ -17,6 +18,8 @@ type I18nContextValue = {
   language: UiLanguage;
   setLanguage: (language: UiLanguage) => void;
   t: Translate;
+  /** Label for an API enum value (`enum.<group>.<value>`); falls back to the raw value. */
+  tEnum: (group: string, value: string | null | undefined) => string;
   /** Localized display name for an ISO 3166 country code. */
   countryName: (code: string) => string;
   /** Localized display name for a BCP 47 language code. */
@@ -62,11 +65,19 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
     if (initial) setLanguageState(initial);
   }, []);
 
+  const queryClient = useQueryClient();
+  const appliedLanguage = useRef<UiLanguage | null>(null);
   useEffect(() => {
     setRequestLanguage(language);
     document.documentElement.lang = language;
     document.documentElement.dir = RTL_LANGUAGES.has(language) ? "rtl" : "ltr";
-  }, [language]);
+    // Reference data (practice areas, service guides, professional types) is localized by the
+    // API from Accept-Language; refetch it when the language actually changes.
+    if (appliedLanguage.current !== null && appliedLanguage.current !== language) {
+      void queryClient.invalidateQueries();
+    }
+    appliedLanguage.current = language;
+  }, [language, queryClient]);
 
   const setLanguage = useCallback((next: UiLanguage) => {
     setLanguageState(next);
@@ -92,6 +103,11 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
           }
         }
         return message;
+      },
+      tEnum: (group, value) => {
+        if (!value) return "";
+        const key = `enum.${group}.${value}` as MessageKey;
+        return catalog[key] ?? CATALOGS.en[key] ?? value;
       },
       countryName: (code) => regions?.of(code) ?? code,
       languageName: (code) => {

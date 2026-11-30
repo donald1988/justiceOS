@@ -7,9 +7,7 @@ verify antivirus/quarantine pipelines. It is not malware.
 
 from typing import Protocol
 
-EICAR_TEST_SIGNATURE = (
-    br"X5O!P%@AP[4\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*"
-)
+EICAR_TEST_SIGNATURE = rb"X5O!P%@AP[4\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*"
 
 
 class ScanResult:

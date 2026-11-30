@@ -4,9 +4,11 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { apiRequest, ApiError } from "@/lib/api-client";
+import { useI18n } from "@/lib/i18n";
 
 export default function ClientPortalAcceptPage() {
   const router = useRouter();
+  const { t } = useI18n();
   const [token, setToken] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
@@ -18,25 +20,25 @@ export default function ClientPortalAcceptPage() {
       await apiRequest("/api/v1/clients/portal-invitations/accept/", { method: "POST", body: { token } });
       setSuccess(true);
     } catch (submitError) {
-      setError(submitError instanceof ApiError ? String(submitError.detail) : "Invitation could not be accepted.");
+      setError(submitError instanceof ApiError ? String(submitError.detail) : t("portal.acceptFailed"));
     }
   }
 
   return (
     <main className="auth-shell">
       <div className="auth-card">
-        <h1>Client portal invitation</h1>
+        <h1>{t("portal.inviteTitle")}</h1>
         {success ? (
           <>
-            <p className="subtle">Your access has been granted. Sign in to continue.</p>
+            <p className="subtle">{t("portal.inviteGranted")}</p>
             <button className="new-button auth-submit" onClick={() => router.push("/login")} type="button">
-              Go to sign in
+              {t("portal.goSignIn")}
             </button>
           </>
         ) : (
           <form onSubmit={handleSubmit}>
             <label className="field-label" htmlFor="token">
-              Invitation token
+              {t("portal.token")}
             </label>
             <input
               className="text-input"
@@ -46,7 +48,7 @@ export default function ClientPortalAcceptPage() {
             />
             {error && <p className="field-error">{error}</p>}
             <button className="new-button auth-submit" type="submit">
-              Accept invitation
+              {t("portal.accept")}
             </button>
           </form>
         )}

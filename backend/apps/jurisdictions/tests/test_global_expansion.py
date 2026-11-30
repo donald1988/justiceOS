@@ -109,6 +109,7 @@ def test_registration_derives_language_locale_and_timezone_from_country() -> Non
         "direction": "ltr",
         "locale": "fr-CM",
         "timezone": "Africa/Douala",
+        "search_preferences": {},
     }
 
 
@@ -318,9 +319,9 @@ def test_directory_filters_by_country_and_spoken_language() -> None:
         LegalProfessional.objects.filter(id=profile.id).update(is_public_listed=True)
     directory = reverse("professional-directory")
 
-    french = APIClient().get(directory, {"language": "fr"}).data
-    in_cameroon = APIClient().get(directory, {"country": "cm", "language": "fr"}).data
-    spanish = APIClient().get(directory, {"language": "es"}).data
+    french = APIClient().get(directory, {"language": "fr"}).data["results"]
+    in_cameroon = APIClient().get(directory, {"country": "cm", "language": "fr"}).data["results"]
+    spanish = APIClient().get(directory, {"language": "es"}).data["results"]
 
     assert {row["organization_name"] for row in french} == {"a@example.cm", "b@example.fr"}
     assert [row["country"] for row in in_cameroon] == ["CM"]

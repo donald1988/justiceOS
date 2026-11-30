@@ -107,6 +107,12 @@ class Country(models.Model):
     bar_authority = models.CharField(
         max_length=255, blank=True, help_text="Who licenses lawyers (bar, law society, ...)."
     )
+    # Geographic search configuration (data, not code — see docs/global-discovery-plan.md).
+    # `search_levels`: division levels the search UI shows before the city, e.g. ["STATE"] (US),
+    # ["DEPARTMENT"] (FR), ["PROVINCE"] (CA), [] (CM: direct city). The full administrative tree
+    # (`division_levels`, outermost first) is stored even when the UI skips levels.
+    search_levels = models.JSONField(default=list, blank=True)
+    division_levels = models.JSONField(default=list, blank=True)
     is_active = models.BooleanField(default=True)
     sort_order = models.PositiveSmallIntegerField(default=100)
     updated_at = models.DateTimeField(auto_now=True)
@@ -183,3 +189,78 @@ class CountryWaitlistEntry(models.Model):
         constraints = [
             models.UniqueConstraint(fields=["country", "email"], name="unique_waitlist_per_country")
         ]
+
+
+class AdministrativeDivision(models.Model):
+    """A *place* below country level (state, province, region, department, district...).
+
+    Places are not legal authority: a division only points to a `Jurisdiction` when the two
+    coincide (US states, Canadian provinces). Lawyer eligibility is always decided from verified
+    credentials, never from where an office is."""
+
+    class Level(models.TextChoices):
+        STATE = "STATE", "State"
+        PROVINCE = "PROVINCE", "Province / territory"
+        REGION = "REGION", "Region"
+        DEPARTMENT = "DEPARTMENT", "Department"
+        DISTRICT = "DISTRICT", "District"
+        COUNTY = "COUNTY", "County"
+        OTHER = "OTHER", "Other"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    country = models.ForeignKey(Country, on_delete=models.CASCADE, related_name="divisions")
+    parent = models.ForeignKey(
+        "self", on_delete=models.CASCADE, null=True, blank=True, related_name="children"
+    )
+    level = models.CharField(max_length=16, choices=Level.choices)
+    code = models.CharField(max_length=16, help_text="Stable code within the country (TX, 69, LT).")
+    name = models.CharField(max_length=128)
+    translations = models.JSONField(default=dict, blank=True)
+    legal_jurisdiction = models.ForeignKey(
+        Jurisdiction, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["country", "level", "name"]
+        constraints = [
+            models.UniqueConstraint(fields=["country", "code"], name="unique_division_code")
+        ]
+        indexes = [models.Index(fields=["country", "level", "parent"])]
+
+    def __str__(self) -> str:
+        return f"{self.name} ({self.country_id}-{self.code})"
+
+
+class City(models.Model):
+    """Stable city identity: same-named cities in different divisions/countries are distinct."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    country = models.ForeignKey(Country, on_delete=models.CASCADE, related_name="cities")
+    division = models.ForeignKey(
+        AdministrativeDivision,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="cities",
+        help_text="Most specific division the city belongs to.",
+    )
+    name = models.CharField(max_length=128)
+    ascii_name = models.CharField(max_length=128, help_text="Accent-folded, lowercase; for search.")
+    translations = models.JSONField(default=dict, blank=True)
+    population = models.PositiveIntegerField(null=True, blank=True)
+    latitude = models.DecimalField(max_digits=8, decimal_places=5, null=True, blank=True)
+    longitude = models.DecimalField(max_digits=8, decimal_places=5, null=True, blank=True)
+    geonames_id = models.PositiveIntegerField(null=True, blank=True, unique=True)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["-population", "name"]
+        verbose_name_plural = "cities"
+        indexes = [
+            models.Index(fields=["country", "ascii_name"]),
+            models.Index(fields=["division"]),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.name} ({self.country_id})"

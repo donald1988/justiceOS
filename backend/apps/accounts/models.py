@@ -56,6 +56,10 @@ class UserProfile(models.Model):
         related_name="user_profiles",
         help_text="Preferred interface and communication language.",
     )
+    # Saved legal-search context (country/divisions/city/practice area). A *search preference*
+    # only: never the user's residence and never anyone's legal authorization. Written only on
+    # an explicit "save", see accounts.services.save_search_preferences.
+    search_preferences = models.JSONField(default=dict, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

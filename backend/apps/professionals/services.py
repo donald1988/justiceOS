@@ -1,5 +1,6 @@
 from django.core.exceptions import ValidationError
 from django.db import models, transaction
+from django.utils import timezone
 
 from apps.audit.services import record_audit_event
 from apps.common.services import dispatch_email, record_outbox_event
@@ -11,6 +12,7 @@ from .models import (
     DirectoryInquiry,
     LegalProfessional,
     PracticeArea,
+    ProfessionalCredential,
     ProfessionalPracticeArea,
     ProfessionalPreference,
     ProfessionalProfileHistory,
@@ -172,6 +174,7 @@ def update_profile_fields(*, legal_professional: LegalProfessional, **fields) ->
         "public_location",
         "is_public_listed",
         "default_jurisdiction",
+        "city",
     }
     update_fields = []
     if "preferred_language" in fields:
@@ -194,13 +197,21 @@ def create_directory_inquiry(
     legal_professional: LegalProfessional,
     requested_by,
     name: str,
-    phone: str,
+    phone: str = "",
     message: str,
     notify: bool = True,
+    practice_area: PracticeArea | None = None,
+    urgency: str = "",
+    known_deadline=None,
+    other_parties: list[str] | None = None,
+    notice_acknowledged: bool = False,
 ) -> DirectoryInquiry:
     """Booking a consultation requires an account: `requested_by` is always a real,
     authenticated user, and their account email is the only email we trust for contact —
-    not whatever a form field claims."""
+    not whatever a form field claims.
+
+    The structured intake fields are optional so the online-booking path (which captures a
+    short note) keeps working; the directory intake form requires the notice acknowledgement."""
     inquiry = DirectoryInquiry.objects.create(
         legal_professional=legal_professional,
         organization=legal_professional.organization,
@@ -209,6 +220,11 @@ def create_directory_inquiry(
         email=requested_by.email,
         phone=phone,
         message=message,
+        practice_area=practice_area,
+        urgency=urgency,
+        known_deadline=known_deadline,
+        other_parties=_clean_party_names(other_parties),
+        notice_acknowledged_at=timezone.now() if notice_acknowledged else None,
     )
     record_audit_event(
         action="professional.directory_inquiry_received",
@@ -227,52 +243,279 @@ def create_directory_inquiry(
     )
     if not notify:  # caller (e.g. online booking) sends a richer notification itself
         return inquiry
+    from apps.notifications.services import notify_users
+
+    notify_users(
+        user_ids=[legal_professional.user_id],
+        organization_id=legal_professional.organization_id,
+        kind="INQUIRY_RECEIVED",
+        params={"name": name, "urgent": urgency == DirectoryInquiry.Urgency.URGENT},
+        title=f"New consultation request from {name}",
+        body=(practice_area.display_name if practice_area else "")[:500],
+        link="/settings",
+        resource_type="directory_inquiry",
+        resource_id=inquiry.id,
+    )
     dispatch_email(
         recipient=legal_professional.user.email,
-        subject=f"New consultation request from {name}",
+        subject=(
+            f"{'URGENT: ' if urgency == DirectoryInquiry.Urgency.URGENT else ''}"
+            f"New consultation request from {name}"
+        ),
         body=(
             f"{name} ({requested_by.email}{', ' + phone if phone else ''}) contacted you "
-            f"through the JusticeOS directory:\n\n{message}"
+            f"through the JusticeOS directory.\n\n"
+            + "".join(
+                f"{label}: {value}\n"
+                for label, value in (
+                    ("Area", practice_area.display_name if practice_area else ""),
+                    ("Urgency", inquiry.get_urgency_display() if urgency else ""),
+                    ("Deadline mentioned", known_deadline or ""),
+                )
+                if value
+            )
+            + f"\n{message}\n\nRun the conflict check in JusticeOS before accepting."
         ),
     )
     return inquiry
 
 
+def _clean_party_names(names: list[str] | None) -> list[str]:
+    from .conflicts import MAX_NAMES
+
+    cleaned: list[str] = []
+    for raw in names or []:
+        name = " ".join(str(raw).split())[:255]
+        if name and name.casefold() not in {existing.casefold() for existing in cleaned}:
+            cleaned.append(name)
+    return cleaned[:MAX_NAMES]
+
+
+class ConflictsFoundError(ValidationError):
+    """Raised when accepting an inquiry with unreviewed possible conflicts."""
+
+    def __init__(self, hits):
+        super().__init__("Possible conflicts of interest need review before accepting.")
+        self.hits = hits
+
+
+def _lock_open_inquiry(inquiry: DirectoryInquiry) -> DirectoryInquiry:
+    """Re-reads the inquiry under a row lock so two concurrent decisions serialize."""
+    locked = (
+        DirectoryInquiry.objects.select_for_update()
+        .select_related("organization", "requested_by")
+        .get(pk=inquiry.pk)
+    )
+    if locked.status == DirectoryInquiry.Status.ACCEPTED or locked.client_id:
+        raise ValidationError("This inquiry has already been accepted.")
+    if locked.status == DirectoryInquiry.Status.DECLINED:
+        raise ValidationError("This inquiry has already been declined.")
+    return locked
+
+
 @transaction.atomic
-def accept_directory_inquiry(*, inquiry: DirectoryInquiry, accepted_by):
+def accept_directory_inquiry(
+    *, inquiry: DirectoryInquiry, accepted_by, conflicts_reviewed: bool = False
+):
     """Turns a directory inquiry into a real client in one step: creates the Client record
     and grants portal access directly to the account the prospect already created when
-    they booked the consultation — no separate invite-and-accept round trip."""
+    they booked the consultation — no separate invite-and-accept round trip.
+
+    Idempotent per person: if the requesting account is already a portal user of one of this
+    firm's clients (an earlier inquiry, or an invitation), that client is reused instead of
+    creating a duplicate record.
+
+    Runs the conflict screen first: possible conflicts block acceptance until the caller
+    confirms a human reviewed them (`conflicts_reviewed=True`), which is recorded."""
+    from apps.clients.models import Client
     from apps.clients.services import create_client, grant_portal_access
 
-    if inquiry.client_id:
-        raise ValidationError("This inquiry has already been accepted.")
+    from .conflicts import blocking_hits, screen_inquiry
+
+    inquiry = _lock_open_inquiry(inquiry)
     if inquiry.requested_by is None:
         raise ValidationError("This inquiry has no linked account to grant portal access to.")
+    conflicts = blocking_hits(screen_inquiry(inquiry))
+    if conflicts and not conflicts_reviewed:
+        raise ConflictsFoundError([hit.as_dict() for hit in conflicts])
 
-    client = create_client(
-        organization=inquiry.organization,
-        created_by=accepted_by,
-        display_name=inquiry.name,
-        primary_email=inquiry.requested_by.email,
-        primary_phone=inquiry.phone,
+    client = (
+        Client.objects.filter(
+            organization=inquiry.organization, portal_accesses__user=inquiry.requested_by
+        )
+        .order_by("created_at")
+        .first()
     )
+    reused = client is not None
+    if client is None:
+        client = create_client(
+            organization=inquiry.organization,
+            created_by=accepted_by,
+            display_name=inquiry.name,
+            primary_email=inquiry.requested_by.email,
+            primary_phone=inquiry.phone,
+        )
     grant_portal_access(client=client, user=inquiry.requested_by, granted_by=accepted_by)
     inquiry.client = client
-    inquiry.save(update_fields=["client"])
+    inquiry.status = DirectoryInquiry.Status.ACCEPTED
+    inquiry.decided_at = timezone.now()
+    inquiry.decided_by = accepted_by
+    inquiry.conflicts_reviewed_by = accepted_by if conflicts else None
+    inquiry.save(
+        update_fields=["client", "status", "decided_at", "decided_by", "conflicts_reviewed_by"]
+    )
     record_audit_event(
         action="professional.directory_inquiry_accepted",
         resource_type="directory_inquiry",
         resource_id=inquiry.id,
         organization_id=inquiry.organization_id,
         actor_id=accepted_by.id,
+        metadata={
+            "client_id": str(client.id),
+            "reused_existing_client": reused,
+            "conflicts_reviewed": [
+                {"name": hit.matched_name, "source": hit.source} for hit in conflicts
+            ],
+        },
+    )
+    from apps.notifications.services import notify_users
+
+    notify_users(
+        user_ids=[inquiry.requested_by_id],
+        organization_id=inquiry.organization_id,
+        kind="INQUIRY_ACCEPTED",
+        params={"firm": inquiry.organization.name},
+        title=f"{inquiry.organization.name} accepted your consultation request",
+        link="/portal",
+        resource_type="directory_inquiry",
+        resource_id=inquiry.id,
+    )
+    if not reused:
+        dispatch_email(
+            recipient=inquiry.requested_by.email,
+            subject=f"{inquiry.organization.name} added you as a client on JusticeOS",
+            body=(
+                f"{inquiry.organization.name} has accepted your consultation request and added "
+                "you as a client. Sign in to the client portal to see anything they share with "
+                "you."
+            ),
+        )
+    return client
+
+
+@transaction.atomic
+def decline_directory_inquiry(*, inquiry: DirectoryInquiry, declined_by, reason: str = ""):
+    """Closes an inquiry without creating a client. The prospect gets a neutral notice; the
+    firm's internal reason is kept in the audit trail only, never sent to the prospect."""
+    inquiry = _lock_open_inquiry(inquiry)
+    inquiry.status = DirectoryInquiry.Status.DECLINED
+    inquiry.decided_at = timezone.now()
+    inquiry.decided_by = declined_by
+    inquiry.save(update_fields=["status", "decided_at", "decided_by"])
+    record_audit_event(
+        action="professional.directory_inquiry_declined",
+        resource_type="directory_inquiry",
+        resource_id=inquiry.id,
+        organization_id=inquiry.organization_id,
+        actor_id=declined_by.id,
+        metadata={"reason": reason[:500]} if reason else {},
+    )
+    from apps.notifications.services import notify_users
+
+    notify_users(
+        user_ids=[inquiry.requested_by_id],
+        organization_id=inquiry.organization_id,
+        kind="INQUIRY_DECLINED",
+        params={"firm": inquiry.organization.name},
+        title=f"{inquiry.organization.name} can't take on your request",
+        link="/directory",
+        resource_type="directory_inquiry",
+        resource_id=inquiry.id,
     )
     dispatch_email(
-        recipient=inquiry.requested_by.email,
-        subject=f"{inquiry.organization.name} added you as a client on JusticeOS",
+        recipient=inquiry.email,
+        subject=f"Your consultation request to {inquiry.organization.name}",
         body=(
-            f"{inquiry.organization.name} has accepted your consultation request and added "
-            "you as a client. Sign in to the client portal to see anything they share with you."
+            f"{inquiry.organization.name} is unable to take on your request at this time. "
+            "This is not a judgment on the merits of your matter. You can search the JusticeOS "
+            "directory for other professionals. Time limits may apply to legal claims, so "
+            "please seek advice promptly."
         ),
     )
-    return client
+    return inquiry
+
+
+def verified_credentials_q(prefix: str = "") -> models.Q:
+    """VERIFIED, unexpired credentials; `prefix` is the lookup path to the credential model."""
+    today = timezone.localdate()
+    return models.Q(**{f"{prefix}status": ProfessionalCredential.Status.VERIFIED}) & (
+        models.Q(**{f"{prefix}expires_at__isnull": True})
+        | models.Q(**{f"{prefix}expires_at__gte": today})
+    )
+
+
+def submit_credential(*, legal_professional: LegalProfessional, submitted_by, **fields):
+    """Professionals can only *claim* a credential; it always starts PENDING."""
+    credential = ProfessionalCredential.objects.create(
+        legal_professional=legal_professional,
+        status=ProfessionalCredential.Status.PENDING,
+        **fields,
+    )
+    record_audit_event(
+        action="professional.credential_submitted",
+        resource_type="professional_credential",
+        resource_id=credential.id,
+        organization_id=legal_professional.organization_id,
+        actor_id=submitted_by.id,
+    )
+    return credential
+
+
+def delete_credential(*, credential: ProfessionalCredential, deleted_by) -> None:
+    record_audit_event(
+        action="professional.credential_deleted",
+        resource_type="professional_credential",
+        resource_id=credential.id,
+        organization_id=credential.legal_professional.organization_id,
+        actor_id=deleted_by.id,
+        metadata={"status": credential.status},
+    )
+    credential.delete()
+
+
+@transaction.atomic
+def review_credential(*, credential: ProfessionalCredential, reviewer, approve: bool, note=""):
+    """Platform-staff decision (Django admin). Not reachable from any tenant API."""
+    if not reviewer.is_staff:
+        raise ValidationError("Only platform staff can review credentials.")
+    status = ProfessionalCredential.Status
+    credential.status = status.VERIFIED if approve else status.REJECTED
+    credential.verified_at = timezone.now() if approve else None
+    credential.verified_by = reviewer if approve else None
+    credential.review_note = note[:500]
+    credential.save(update_fields=["status", "verified_at", "verified_by", "review_note"])
+    from apps.notifications.services import notify_users
+
+    notify_users(
+        user_ids=[credential.legal_professional.user_id],
+        organization_id=credential.legal_professional.organization_id,
+        kind="CREDENTIAL_REVIEWED",
+        params={"approved": approve, "credential": credential.jurisdiction_label},
+        title="Your credential was verified"
+        if approve
+        else "Your credential could not be verified",
+        body=credential.jurisdiction_label,
+        link="/settings",
+        resource_type="professional_credential",
+        resource_id=credential.id,
+    )
+    record_audit_event(
+        action="professional.credential_verified"
+        if approve
+        else "professional.credential_rejected",
+        resource_type="professional_credential",
+        resource_id=credential.id,
+        organization_id=credential.legal_professional.organization_id,
+        actor_id=reviewer.id,
+    )
+    return credential

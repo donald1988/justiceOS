@@ -21,6 +21,7 @@ class UserProfileSerializer(serializers.Serializer):
     direction = serializers.SerializerMethodField()
     locale = serializers.CharField(read_only=True)
     timezone = serializers.CharField(read_only=True)
+    search_preferences = serializers.JSONField(read_only=True)
 
     def get_language(self, profile) -> str:
         return profile.language_id or "en"
@@ -34,6 +35,7 @@ class UserProfileUpdateSerializer(serializers.Serializer):
     language = serializers.CharField(required=False, allow_blank=True, max_length=8)
     timezone = serializers.CharField(required=False, max_length=64)
     display_name = serializers.CharField(required=False, allow_blank=True, max_length=255)
+    search_preferences = serializers.DictField(required=False)
 
 
 class LoginSerializer(serializers.Serializer):

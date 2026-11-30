@@ -12,6 +12,7 @@ import {
   LayoutDashboard,
   ListChecks,
   LogOut,
+  Receipt,
   Settings,
   UsersRound,
 } from "lucide-react";
@@ -21,6 +22,7 @@ import { useActivateOrganization } from "@/lib/mutations";
 import { useMemberships, useSession } from "@/lib/session";
 import { useProfileLanguageSync } from "@/lib/reference";
 import { LanguageSwitcher } from "@/components/region-fields";
+import NotificationBell from "@/components/notification-bell";
 import { useI18n, type MessageKey } from "@/lib/i18n";
 
 const navigation: { label: MessageKey; href: string; icon: typeof LayoutDashboard }[] = [
@@ -30,6 +32,7 @@ const navigation: { label: MessageKey; href: string; icon: typeof LayoutDashboar
   { label: "nav.matters", href: "/matters", icon: FolderKanban },
   { label: "nav.clients", href: "/clients", icon: UsersRound },
   { label: "nav.documents", href: "/documents", icon: FileText },
+  { label: "nav.billing", href: "/billing", icon: Receipt },
 ];
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
@@ -68,9 +71,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
 
   if (activateOrganization.isError) {
     return (
-      <div className="loading-shell">
-        Could not activate your organization. Try reloading the page.
-      </div>
+      <div className="loading-shell">{t("shell.activateFailed")}</div>
     );
   }
 
@@ -84,7 +85,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     !membershipsQuery.data?.length ||
     !activateOrganization.isSuccess
   ) {
-    return <div className="loading-shell">Loading your workspace...</div>;
+    return <div className="loading-shell">{t("shell.loading")}</div>;
   }
 
   const organization = membershipsQuery.data[0].organization;
@@ -93,8 +94,8 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
 
   return (
     <main className="workspace-shell">
-      <aside className="sidebar" aria-label="Primary navigation">
-        <Link className="brand" href="/dashboard" aria-label="JusticeOS overview">
+      <aside className="sidebar" aria-label={t("shell.primaryNav")}>
+        <Link className="brand" href="/dashboard" aria-label={t("shell.home")}>
           <span className="brand-mark">J</span>
           <span>JusticeOS</span>
         </Link>
@@ -102,7 +103,9 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           <span className="firm-monogram">{organization.name.slice(0, 2).toUpperCase()}</span>
           <span className="firm-copy">
             <strong>{organization.name}</strong>
-            <small>{organization.organization_type === "INDIVIDUAL" ? "Individual practice" : "Legal practice"}</small>
+            <small>{organization.organization_type === "INDIVIDUAL"
+                ? t("shell.individualPractice")
+                : t("shell.legalPractice")}</small>
           </span>
         </div>
         <nav className="side-nav">
@@ -116,11 +119,11 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
         <div className="sidebar-bottom">
           <Link className={pathname === "/settings" ? "nav-item active" : "nav-item"} href="/settings">
             <Settings size={18} aria-hidden="true" />
-            Settings
+            {t("nav.settings")}
           </Link>
           <a className="support-link" href="mailto:support@justiceos.local">
             <CircleHelp size={16} aria-hidden="true" />
-            Help and support
+            {t("nav.help")}
           </a>
           <div className="profile-card">
             <span className="avatar avatar-blue">{initials}</span>
@@ -128,7 +131,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
               <strong>{user ? `${user.first_name} ${user.last_name}`.trim() || user.email : ""}</strong>
               <small>{user?.email}</small>
             </span>
-            <button className="icon-button" onClick={handleSignOut} title="Sign out" type="button">
+            <button className="icon-button" onClick={handleSignOut} title={t("portal.signOut")} aria-label={t("portal.signOut")} type="button">
               <LogOut size={16} aria-hidden="true" />
             </button>
           </div>
@@ -141,7 +144,10 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
             <CalendarDays size={18} aria-hidden="true" />
             <span>{organization.name}</span>
           </div>
-          <LanguageSwitcher persist />
+          <div className="topbar-actions">
+            <NotificationBell />
+            <LanguageSwitcher persist />
+          </div>
         </header>
         <div className="content">{children}</div>
       </section>

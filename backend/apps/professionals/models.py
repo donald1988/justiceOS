@@ -39,10 +39,20 @@ class ProfessionalType(models.Model):
 
 
 class PracticeArea(models.Model):
+    """The single legal-services taxonomy: the directory filter, intake, professional profiles
+    and the public Legal Services pages all read from this table — no hard-coded lists.
+
+    Guide content is general, jurisdiction-neutral information (never advice). `guide_translations`
+    holds per-language overrides: {"fr": {"summary": ..., "typical_matters": [...], ...}}."""
+
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     code = models.CharField(max_length=64, unique=True)
     display_name = models.CharField(max_length=128)
     translations = models.JSONField(default=dict, blank=True)
+    summary = models.TextField(blank=True)
+    typical_matters = models.JSONField(default=list, blank=True)
+    preparation_checklist = models.JSONField(default=list, blank=True)
+    guide_translations = models.JSONField(default=dict, blank=True)
     is_active = models.BooleanField(default=True)
     sort_order = models.PositiveSmallIntegerField(default=0)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -93,6 +103,15 @@ class LegalProfessional(models.Model):
         default=False, help_text="Opt-in: show this profile in the public lawyer directory."
     )
     public_location = models.CharField(max_length=128, blank=True)
+    # Stable place for search (public_location stays as the display text). A place, never a
+    # licence: eligibility comes from verified credentials only.
+    city = models.ForeignKey(
+        "jurisdictions.City",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -143,18 +162,68 @@ class ProfessionalPreference(models.Model):
 
 
 class ProfessionalCredential(models.Model):
+    """A licence/bar admission the professional *claims*; only platform staff can verify it.
+
+    Selecting a professional type never implies a licence: the public directory shows a
+    "verified" signal only for a VERIFIED, unexpired credential (see `services.verified_q`)."""
+
+    class CredentialType(models.TextChoices):
+        BAR_ADMISSION = "BAR_ADMISSION", "Bar admission"
+        PRACTICE_LICENSE = "PRACTICE_LICENSE", "Practice licence"
+        NOTARY_COMMISSION = "NOTARY_COMMISSION", "Notary commission"
+        CERTIFICATION = "CERTIFICATION", "Specialist certification"
+        OTHER = "OTHER", "Other"
+
+    class Status(models.TextChoices):
+        PENDING = "PENDING", "Pending review"
+        VERIFIED = "VERIFIED", "Verified"
+        REJECTED = "REJECTED", "Rejected"
+
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     legal_professional = models.ForeignKey(
         LegalProfessional, on_delete=models.CASCADE, related_name="credentials"
     )
-    credential_type = models.CharField(max_length=64)
+    credential_type = models.CharField(
+        max_length=64, choices=CredentialType.choices, default=CredentialType.BAR_ADMISSION
+    )
+    jurisdiction = models.ForeignKey(
+        "jurisdictions.Jurisdiction",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="+",
+        help_text="Where the credential authorizes practice, when it maps to a catalog entry.",
+    )
     jurisdiction_label = models.CharField(max_length=128, blank=True)
+    issuing_authority = models.CharField(max_length=255, blank=True)
     identifier = models.CharField(max_length=128, blank=True)
     issued_at = models.DateField(null=True, blank=True)
     expires_at = models.DateField(null=True, blank=True)
-    is_verified = models.BooleanField(default=False)
+    status = models.CharField(max_length=16, choices=Status.choices, default=Status.PENDING)
+    # Kept for backward compatibility with existing readers; always mirrors `status`.
+    is_verified = models.BooleanField(default=False, editable=False)
+    verified_at = models.DateTimeField(null=True, blank=True)
+    verified_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+    )
+    review_note = models.CharField(max_length=500, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [models.Index(fields=["status", "created_at"])]
+
+    def save(self, *args, **kwargs):
+        self.is_verified = self.status == self.Status.VERIFIED
+        update_fields = kwargs.get("update_fields")
+        if update_fields is not None and "status" in update_fields:
+            kwargs["update_fields"] = {*update_fields, "is_verified"}
+        super().save(*args, **kwargs)
 
 
 class ProfessionalProfileHistory(models.Model):
@@ -182,6 +251,16 @@ class ProfessionalProfileHistory(models.Model):
 class DirectoryInquiry(models.Model):
     """A prospective client's contact request from the public lawyer directory."""
 
+    class Status(models.TextChoices):
+        NEW = "NEW", "New"
+        ACCEPTED = "ACCEPTED", "Accepted as client"
+        DECLINED = "DECLINED", "Declined"
+
+    class Urgency(models.TextChoices):
+        ROUTINE = "ROUTINE", "No set deadline"
+        SOON = "SOON", "Within a few weeks"
+        URGENT = "URGENT", "Urgent (days)"
+
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     legal_professional = models.ForeignKey(
         LegalProfessional, on_delete=models.CASCADE, related_name="directory_inquiries"
@@ -203,13 +282,53 @@ class DirectoryInquiry(models.Model):
     email = models.EmailField()
     phone = models.CharField(max_length=32, blank=True)
     message = models.TextField()
+    # Structured intake (all optional for rows created before intake existed, and for the
+    # online-booking path, which captures only a short note).
+    practice_area = models.ForeignKey(
+        PracticeArea, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    urgency = models.CharField(max_length=16, choices=Urgency.choices, blank=True)
+    known_deadline = models.DateField(
+        null=True, blank=True, help_text="A date the prospect says something is due."
+    )
+    other_parties = models.JSONField(
+        default=list,
+        blank=True,
+        help_text="Names of other people/organizations involved; used for conflict checks.",
+    )
+    notice_acknowledged_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text="When the prospect acknowledged the confidentiality/no-relationship notice.",
+    )
+    # Latest AI triage suggestion (apps/ai/triage.py); advisory only, never acted on automatically.
+    ai_triage = models.JSONField(default=dict, blank=True)
+    conflicts_reviewed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+    )
     # Set once the firm accepts the inquiry: a real Client record with portal access
     # granted to `requested_by`, no separate invite-accept round trip needed.
     client = models.ForeignKey(
         "clients.Client", on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
     )
+    status = models.CharField(max_length=16, choices=Status.choices, default=Status.NEW)
+    decided_at = models.DateTimeField(null=True, blank=True)
+    decided_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         ordering = ["-created_at"]
-        indexes = [models.Index(fields=["organization", "created_at"])]
+        indexes = [
+            models.Index(fields=["organization", "created_at"]),
+            models.Index(fields=["organization", "status"]),
+        ]

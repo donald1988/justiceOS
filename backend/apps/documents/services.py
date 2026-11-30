@@ -24,7 +24,7 @@ def content_disposition_header(filename: str) -> str:
     """Strips CR/LF/quote characters to prevent HTTP header injection via an untrusted filename."""
     safe_name = _UNSAFE_HEADER_CHARS.sub("", filename) or "document"
     encoded_name = quote(safe_name)
-    return f'attachment; filename="{safe_name}"; filename*=UTF-8\'\'{encoded_name}'
+    return f"attachment; filename=\"{safe_name}\"; filename*=UTF-8''{encoded_name}"
 
 
 def _create_version(

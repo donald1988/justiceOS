@@ -5,14 +5,23 @@ import { useQuery } from "@tanstack/react-query";
 import { ArrowRight } from "lucide-react";
 
 import { apiRequest } from "@/lib/api-client";
+import { useI18n } from "@/lib/i18n";
 import type { SubscriptionPlan } from "@/lib/types";
-
-function formatPrice(plan: SubscriptionPlan): string {
-  if (plan.price_cents === 0) return plan.code === "ENTERPRISE" ? "Contact sales" : "Free";
-  return `$${(plan.price_cents / 100).toFixed(0)}/${plan.billing_interval === "MONTH" ? "mo" : "yr"}`;
-}
+import { PublicFooter, PublicHeader } from "@/components/public-chrome";
 
 export default function PricingPage() {
+  const { t, language } = useI18n();
+  function formatPrice(plan: SubscriptionPlan): string {
+    if (plan.price_cents === 0) {
+      return plan.code === "ENTERPRISE" ? t("pricing.contactSales") : t("pricing.free");
+    }
+    const price = new Intl.NumberFormat(language, {
+      style: "currency",
+      currency: "USD",
+      maximumFractionDigits: 0,
+    }).format(plan.price_cents / 100);
+    return t(plan.billing_interval === "MONTH" ? "pricing.perMonth" : "pricing.perYear", { price });
+  }
   const plansQuery = useQuery({
     queryKey: ["billing-plans"],
     queryFn: () => apiRequest<SubscriptionPlan[]>("/api/v1/billing/plans/"),
@@ -20,27 +29,12 @@ export default function PricingPage() {
 
   return (
     <main className="landing-shell">
-      <header className="landing-header">
-        <Link className="brand" href="/">
-          <span className="brand-mark">J</span>
-          <span>JusticeOS</span>
-        </Link>
-        <nav className="landing-nav">
-          <Link href="/directory">Find a lawyer</Link>
-          <Link href="/login">Sign in</Link>
-          <Link className="new-button" href="/register">
-            Create account
-          </Link>
-        </nav>
-      </header>
+      <PublicHeader />
 
       <section className="landing-section">
-        <p className="eyebrow">Pricing</p>
-        <h2>Plans for every size of practice.</h2>
-        <p className="subtle">
-          Start on the free plan, upgrade whenever your firm needs more seats or matters. Cancel any
-          time.
-        </p>
+        <p className="eyebrow">{t("pricing.eyebrow")}</p>
+        <h2>{t("pricing.title")}</h2>
+        <p className="subtle">{t("pricing.lead")}</p>
         <div className="pricing-grid">
           {plansQuery.data?.map((plan) => (
             <article className="pricing-card" key={plan.code}>
@@ -48,25 +42,26 @@ export default function PricingPage() {
               <p className="pricing-price">{formatPrice(plan)}</p>
               <p className="subtle">{plan.description}</p>
               <ul className="pricing-features">
-                <li>{plan.seat_limit === null ? "Unlimited seats" : `${plan.seat_limit} seats`}</li>
+                <li>
+                  {plan.seat_limit === null
+                    ? t("pricing.unlimitedSeats")
+                    : t("pricing.seats", { count: plan.seat_limit })}
+                </li>
                 <li>
                   {plan.matter_limit === null
-                    ? "Unlimited active matters"
-                    : `${plan.matter_limit} active matters`}
+                    ? t("pricing.unlimitedMatters")
+                    : t("pricing.matters", { count: plan.matter_limit })}
                 </li>
               </ul>
               <Link className="small-button primary" href="/register">
-                {plan.code === "ENTERPRISE" ? "Contact sales" : "Get started"} <ArrowRight size={14} aria-hidden="true" />
+                {plan.code === "ENTERPRISE" ? t("pricing.contactSales") : t("pricing.getStarted")} <ArrowRight size={14} aria-hidden="true" />
               </Link>
             </article>
           ))}
         </div>
       </section>
 
-      <footer className="landing-footer">
-        <span>&copy; {new Date().getFullYear()} JusticeOS. All rights reserved.</span>
-        <Link href="/">Home</Link>
-      </footer>
+      <PublicFooter />
     </main>
   );
 }
