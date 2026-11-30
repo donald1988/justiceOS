@@ -31,6 +31,7 @@ import { PublicFooter, PublicHeader } from "@/components/public-chrome";
 import LocationPicker from "@/components/location-picker";
 import { useCountry } from "@/lib/geo";
 import { useSearchContext } from "@/lib/search-context";
+import { useHydrated } from "@/lib/use-hydrated";
 import { deepestDivision, fromSearchParams, toSearchParams } from "@/lib/search-context-logic";
 
 const PAGE_SIZE = 12;
@@ -283,6 +284,12 @@ function DirectoryCard({
 }
 
 export default function DirectoryPage() {
+  // Everything on this page depends on browser-only state (UI language, the shared search
+  // context restored from storage or the URL, the session, cached reference data). Because the
+  // Suspense boundary hydrates after those providers have already updated, rendering it during
+  // hydration produced a server/client mismatch. Render it on the client only.
+  const hydrated = useHydrated();
+  if (!hydrated) return null;
   return (
     <Suspense fallback={null}>
       <DirectoryPageContent />
