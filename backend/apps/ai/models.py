@@ -6,13 +6,14 @@ Per docs/ai-architecture.md and docs/rag-architecture.md.
 import uuid
 
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.db import models
 
 from apps.common.tenancy import TenantQuerySet
 from apps.jurisdictions.models import Jurisdiction
 from apps.matters.models import Matter
 from apps.organizations.models import Organization
-from apps.professionals.models import ProfessionalType
+from apps.professionals.models import PracticeArea, ProfessionalType
 
 
 class AIExecution(models.Model):
@@ -153,19 +154,132 @@ class AIOutput(models.Model):
         ordering = ["-created_at"]
 
 
+# Licences that allow storing and quoting the text. Anything else is rejected at import; adding
+# one is a legal decision, so it is a setting rather than an admin field.
+ALLOWED_LICENCES = frozenset(
+    getattr(
+        settings,
+        "LEGAL_SOURCE_ALLOWED_LICENCES",
+        (
+            "public-domain",  # e.g. US federal/state government works, many official gazettes
+            "CC0-1.0",
+            "CC-BY-4.0",
+            "CC-BY-SA-4.0",
+            "etalab-2.0",  # France: Licence Ouverte (Légifrance, data.gouv.fr)
+            "OGL-UK-3.0",  # UK Open Government Licence (legislation.gov.uk)
+            "OGL-CA-2.0",  # Open Government Licence - Canada
+            "EU-reuse",  # Commission Decision 2011/833/EU (EUR-Lex)
+        ),
+    )
+)
+
+
+class LegalSource(models.Model):
+    """A public legal text (statute, regulation, decision, treaty, official guidance).
+
+    Unlike matter documents this is public, non-tenant data, so its text is stored here. Only
+    openly licensed texts are accepted (`ALLOWED_LICENCES`), and every
+    source records where and when it was retrieved so answers can show how fresh it is.
+    """
+
+    class SourceType(models.TextChoices):
+        CONSTITUTION = "CONSTITUTION", "Constitution"
+        TREATY = "TREATY", "Treaty / uniform act"
+        STATUTE = "STATUTE", "Statute / code"
+        REGULATION = "REGULATION", "Regulation"
+        CASE_LAW = "CASE_LAW", "Court decision"
+        GUIDANCE = "GUIDANCE", "Official guidance"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    jurisdiction = models.ForeignKey(
+        Jurisdiction, on_delete=models.PROTECT, related_name="legal_sources"
+    )
+    source_type = models.CharField(max_length=16, choices=SourceType.choices)
+    title = models.CharField(max_length=255)
+    citation = models.CharField(
+        max_length=255,
+        blank=True,
+        help_text='How lawyers cite it, e.g. "Tex. Prop. Code § 92.103".',
+    )
+    language = models.CharField(max_length=8, default="en")
+    publisher = models.CharField(max_length=255, blank=True)
+    url = models.URLField(max_length=500, help_text="Official page the text was retrieved from.")
+    licence = models.CharField(max_length=64)
+    practice_areas = models.ManyToManyField(PracticeArea, blank=True, related_name="legal_sources")
+    effective_date = models.DateField(null=True, blank=True)
+    retrieved_at = models.DateTimeField(help_text="When the text was fetched from `url`.")
+    text = models.TextField()
+    content_hash = models.CharField(max_length=64, editable=False)
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["url", "language"], name="unique_legal_source_url")
+        ]
+        indexes = [models.Index(fields=["jurisdiction", "is_active"])]
+        ordering = ["jurisdiction__code", "title"]
+
+    def __str__(self) -> str:
+        return self.citation or self.title
+
+    def clean(self) -> None:
+        if self.licence not in ALLOWED_LICENCES:
+            raise ValidationError(
+                {"licence": f"{self.licence or '(missing)'} is not an allowed open licence."}
+            )
+
+
+class LegalSourceChunk(models.Model):
+    """A retrievable window of a legal source. Chunks are never edited: when a source's text
+    changes, new chunks are created and the old ones stop being current, so citations in past
+    answers still point at the exact text that was used."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    source = models.ForeignKey(LegalSource, on_delete=models.CASCADE, related_name="chunks")
+    content_hash = models.CharField(max_length=64)
+    chunk_index = models.PositiveIntegerField()
+    text = models.TextField()
+    embedding = models.JSONField()
+    is_current = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        indexes = [models.Index(fields=["source", "is_current"])]
+        ordering = ["source", "chunk_index"]
+
+
 class SourceCitation(models.Model):
-    """Exact source mapping so every AI answer can cite precisely where a fact came from."""
+    """Exact source mapping so every AI answer can cite precisely where a fact came from: either
+    a chunk of one of the matter's documents or a chunk of a public legal source."""
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     output = models.ForeignKey(AIOutput, on_delete=models.CASCADE, related_name="citations")
     search_chunk = models.ForeignKey(
-        SearchChunk, on_delete=models.PROTECT, related_name="citations"
+        SearchChunk, on_delete=models.PROTECT, null=True, blank=True, related_name="citations"
+    )
+    legal_source_chunk = models.ForeignKey(
+        LegalSourceChunk,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="citations",
     )
     excerpt_reference = models.CharField(max_length=512, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         ordering = ["created_at"]
+        constraints = [
+            models.CheckConstraint(
+                condition=(
+                    models.Q(search_chunk__isnull=False, legal_source_chunk__isnull=True)
+                    | models.Q(search_chunk__isnull=True, legal_source_chunk__isnull=False)
+                ),
+                name="citation_has_exactly_one_source",
+            )
+        ]
 
 
 class AIApproval(models.Model):

@@ -1,7 +1,7 @@
 import os
 
 from .base import *
-from .base import REST_FRAMEWORK, build_logging, get_list
+from .base import THROTTLE_RATES, build_logging, get_list
 
 DEBUG = True
 ALLOWED_HOSTS = get_list("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1")
@@ -15,6 +15,4 @@ CSRF_TRUSTED_ORIGINS = get_list(
 )
 LOGGING = build_logging(debug=DEBUG)
 # Every local request shares one IP (browser + scripts), so browsing is effectively unthrottled.
-REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"]["anon"] = os.getenv(
-    "DRF_ANON_THROTTLE_RATE", "100000/hour"
-)
+THROTTLE_RATES["anon"] = os.getenv("DRF_ANON_THROTTLE_RATE", "100000/hour")

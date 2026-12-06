@@ -336,5 +336,49 @@ pass. Not verified in a browser.
 
 **Before launch:** each template must be reviewed by a qualified professional of its country.
 
-**Next:** G7, legal-source corpus, jurisdiction-filtered retrieval and the clarify-jurisdiction
+**Done in G7 (section 17):** legal-source corpus, jurisdiction-filtered retrieval and the clarify-jurisdiction
 behaviour.
+
+## 17. Progress — phase G7: country-aware legal AI (2026-12-06)
+
+- **Supranational jurisdictions:** OHADA, EU, CEMAC, UEMOA, ECOWAS, EAC and SADC are now
+  `SUPRANATIONAL` jurisdictions (migration `jurisdictions/0009`), linked to countries through
+  `Country.supranational_bodies`. `applicable_jurisdictions()` returns a jurisdiction and the law
+  above it: Texas → Texas + US; Cameroon → Cameroon + OHADA + CEMAC; France → France + EU.
+- **Legal-source corpus** (`ai.LegalSource`, `ai.LegalSourceChunk`, migration `ai/0005`):
+  public texts with jurisdiction, type, citation, language, publisher, official URL, licence,
+  practice areas, effective date and **retrieval date**. Only licences in `ALLOWED_LICENCES`
+  (public domain, CC0/CC-BY, Etalab 2.0, UK/Canada OGL, EU reuse; overridable with the
+  `LEGAL_SOURCE_ALLOWED_LICENCES` setting) are accepted. Chunks are immutable: changed text
+  creates new current chunks and keeps the old ones, so past citations still point at the text used.
+- **Loading:** `manage.py import_legal_sources file.json [--dry-run]` (all-or-nothing, keyed on
+  url + language) or the Django admin (re-indexes on save). **No real legal text is seeded**: the
+  corpus must come from official open-data sources, reviewed per country before launch.
+- **Retrieval:** `ask_matter_question` now resolves the governing jurisdiction (explicit choice →
+  the matter's governing-law link → its single primary jurisdiction) and adds the best legal
+  chunks of that jurisdiction and the law above it after the matter's authorized document chunks.
+  No other jurisdiction's source is ever a candidate. The matter-document authorization gate is
+  unchanged. Citations point at exactly one of a document chunk or a legal chunk (DB constraint).
+- **Ask, don't guess:** with no governing jurisdiction, a question about the law itself (detected
+  in English, French and Spanish) returns **409 `jurisdiction_required`** with the options, and no
+  model is called. Factual questions about the matter's documents are answered as before. The
+  Claude prompt states the governing jurisdiction (or "not specified"), labels public legal
+  sources with their retrieval date, and forbids citing any authority not supplied.
+- **API:** `POST ai/matters/<id>/ask/` takes `jurisdiction`; `GET ai/matters/<id>/jurisdiction/`
+  returns the current governing law and the choices (the matter's country, else the firm's).
+  Outputs include `jurisdiction_code/name`; legal citations include title, citation, URL,
+  licence and `retrieved_at`.
+- **UI:** the matter's AI panel has a "Governing law" selector. A 409 highlights it instead of
+  showing an error. Answers show the governing law and the cited legal sources with their
+  jurisdiction, type and retrieval date (en/fr/es).
+- **Evaluation:** `run_rag_eval` adds a legal-source suite on a synthetic (not real-law) corpus:
+  expected-source recall, out-of-jurisdiction chunks, clarification rate, false clarifications,
+  freshness metadata and citations of absent authorities, all gated in CI
+  (`apps/ai/tests/test_legal_sources.py`).
+
+**Before launch:** for each country, counsel confirms the sources and licences, and the corpus is
+loaded from the official publisher (e.g. Légifrance via Etalab, EUR-Lex, OHADA's official site,
+state legislatures).
+
+**Next:** G8, admin tools (dataset import, hierarchy config, matching rules, intake template
+review) and localization of server-generated text.

@@ -17,6 +17,15 @@ from apps.organizations.models import OrganizationMembership
 from apps.professionals.models import LegalProfessional
 
 from .extraction import PAGE_BREAK
+from .legal_sources import (
+    JurisdictionRequired,
+    LegalContext,
+    describe_jurisdiction,
+    is_jurisdiction_dependent,
+    legal_chunk_label,
+    resolve_governing_jurisdiction,
+    retrieve_legal_chunks,
+)
 from .models import AIApproval, AIExecution, AIOutput, SearchChunk, SourceCitation
 from .providers import (
     AIGenerationRequest,
@@ -149,20 +158,31 @@ def ask_matter_question(
     user,
     query: str,
     task_type: str = AIExecution.TaskType.MATTER_QA,
+    jurisdiction_code: str = "",
 ) -> AIOutput:
     """The RAG entry point: authorization -> pre-scoped search -> generation -> auditable output.
 
+    Context = the matter's authorized document chunks, plus public legal sources of the governing
+    jurisdiction and the law above it (never any other jurisdiction's).
+
     Deliberately not one big transaction: the provider call may be a slow network request, and a
     failed call must still leave a FAILED `AIExecution` behind for audit/cost tracking.
-    Raises AIProviderError when generation fails.
+    Raises AIProviderError when generation fails, JurisdictionRequired when the question is about
+    the law and no governing jurisdiction is known, ValidationError for an unknown jurisdiction.
     """
     if membership.organization_id != matter.organization_id:
         raise ValidationError("Membership does not belong to this matter's organization.")
+
+    jurisdiction = resolve_governing_jurisdiction(matter=matter, code=jurisdiction_code)
+    if jurisdiction is None and is_jurisdiction_dependent(query):
+        # Asking costs one click; answering under the wrong law can cost the case.
+        raise JurisdictionRequired
 
     execution = AIExecution.objects.create(
         organization=membership.organization,
         user=user,
         matter=matter,
+        jurisdiction=jurisdiction,
         task_type=task_type,
         status=AIExecution.Status.RUNNING,
     )
@@ -187,15 +207,23 @@ def ask_matter_question(
     max_chunks = getattr(settings, "AI_MAX_CONTEXT_CHUNKS", DEFAULT_MAX_CONTEXT_CHUNKS)
     chunks = [by_id[chunk_id] for chunk_id in dict.fromkeys(ranked_chunk_ids) if chunk_id in by_id]
     chunks = chunks[:max_chunks]
+    legal: LegalContext | None = (
+        retrieve_legal_chunks(query=query, jurisdiction=jurisdiction) if jurisdiction else None
+    )
+    legal_chunks = legal.chunks if legal else []
 
     try:
         result = get_ai_provider().generate(
             AIGenerationRequest(
                 prompt=query,
                 task_type=task_type,
-                context_chunks=[resolve_chunk_text(chunk) for chunk in chunks],
-                context_titles=[_chunk_label(chunk) for chunk in chunks],
+                context_chunks=[resolve_chunk_text(chunk) for chunk in chunks]
+                + [chunk.text for chunk in legal_chunks],
+                context_titles=[_chunk_label(chunk) for chunk in chunks]
+                + [legal_chunk_label(chunk) for chunk in legal_chunks],
                 professional_context=_professional_context(membership=membership),
+                jurisdiction_context=describe_jurisdiction(legal.chain) if legal else "",
+                legal_source_count=len(legal_chunks),
             )
         )
     except AIProviderError as error:
@@ -214,12 +242,17 @@ def ask_matter_question(
         )
         raise
 
+    # Context indexes: matter chunks first, then legal-source chunks.
     if result.cited_context_indexes is None:
-        cited_chunks = chunks
+        cited_indexes = list(range(len(chunks) + len(legal_chunks)))
     else:
-        cited_chunks = [
-            chunks[index] for index in result.cited_context_indexes if 0 <= index < len(chunks)
-        ]
+        cited_indexes = sorted(set(result.cited_context_indexes))
+    cited_chunks = [chunks[i] for i in cited_indexes if 0 <= i < len(chunks)]
+    cited_legal = [
+        legal_chunks[i - len(chunks)]
+        for i in cited_indexes
+        if len(chunks) <= i < len(chunks) + len(legal_chunks)
+    ]
 
     with transaction.atomic():
         execution.provider = result.provider
@@ -251,6 +284,12 @@ def ask_matter_question(
             SourceCitation.objects.create(
                 output=output, search_chunk=chunk, excerpt_reference=chunk.chunk_text_reference
             )
+        for legal_chunk in cited_legal:
+            SourceCitation.objects.create(
+                output=output,
+                legal_source_chunk=legal_chunk,
+                excerpt_reference=f"legal-sources/{legal_chunk.source_id}#chunk{legal_chunk.chunk_index}",
+            )
 
         record_audit_event(
             action="ai.execution_completed",
@@ -260,8 +299,10 @@ def ask_matter_question(
             actor_id=user.id,
             metadata={
                 "task_type": task_type,
-                "citation_count": len(cited_chunks),
-                "context_chunk_count": len(chunks),
+                "citation_count": len(cited_chunks) + len(cited_legal),
+                "legal_citation_count": len(cited_legal),
+                "context_chunk_count": len(chunks) + len(legal_chunks),
+                "jurisdiction": jurisdiction.code if jurisdiction else None,
             },
         )
     return output

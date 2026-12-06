@@ -7,7 +7,7 @@ derive sensible defaults. Callers never hardcode country behavior.
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 
-from .models import Country, CountryWaitlistEntry, Language
+from .models import Country, CountryWaitlistEntry, Jurisdiction, Language
 
 FALLBACK_LANGUAGE = "en"
 FALLBACK_COUNTRY = "US"
@@ -123,3 +123,31 @@ def request_language_code(request) -> str:
 def localized_name(obj, language_code: str, *, field: str = "display_name") -> str:
     translations = getattr(obj, "translations", None) or {}
     return translations.get(language_code) or getattr(obj, field)
+
+
+def applicable_jurisdictions(jurisdiction: Jurisdiction) -> list[Jurisdiction]:
+    """The jurisdiction whose law governs a matter, plus every layer of law above it.
+
+    Texas -> [Texas, United States]; Cameroon -> [Cameroon, OHADA, CEMAC]; France -> [France, EU].
+    Supranational bodies come from the country's `supranational_bodies`. This is about governing
+    law only; a client's or lawyer's location never feeds into it.
+    """
+    chain: list[Jurisdiction] = []
+    seen: set = set()
+    current: Jurisdiction | None = jurisdiction
+    country_code = None
+    while current is not None and current.id not in seen:
+        seen.add(current.id)
+        chain.append(current)
+        country_code = country_code or current.country_id
+        current = current.parent
+    if country_code:
+        country = Country.objects.filter(code=country_code).first()
+        bodies = list(country.supranational_bodies or []) if country else []
+        if bodies:
+            chain.extend(
+                Jurisdiction.objects.filter(
+                    code__in=bodies, level=Jurisdiction.Level.SUPRANATIONAL, is_active=True
+                ).exclude(id__in=seen)
+            )
+    return chain

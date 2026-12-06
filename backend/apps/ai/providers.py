@@ -41,6 +41,10 @@ class AIGenerationRequest:
     professional_context: str = ""
     # Human-readable label per context chunk (e.g. "Lease.pdf, p. 3"), same order as chunks.
     context_titles: list[str] = field(default_factory=list)
+    # "Texas (with United States law)" when the governing law is known, else "".
+    jurisdiction_context: str = ""
+    # The last `legal_source_count` context chunks are public legal sources, not matter documents.
+    legal_source_count: int = 0
 
 
 @dataclass(frozen=True)

@@ -151,6 +151,9 @@
 .chat-bubble-ai p { margin:0; }
 .chat-meta { color:var(--muted); font-size:11px; }
 .chat-bubble-user .chat-meta { color:rgba(255,255,255,.75); }
+.legal-sources { margin:6px 0 4px; padding-left:18px; font-size:12px; display:grid; gap:3px; }
+.legal-sources small { color:var(--muted); }
+.ai-jurisdiction { display:grid; gap:4px; margin:10px 0 0; max-width:420px; }
 .chat-composer { display:flex; gap:8px; padding:16px 23px 8px; }
 .chat-composer .text-input { flex:1; }
 .chat-error { padding:0 23px 16px; }

@@ -222,11 +222,34 @@ export type MatterDocument = {
 
 export type AIOutputStatus = "GENERATED" | "NEEDS_REVIEW" | "APPROVED" | "REJECTED" | "SUPERSEDED";
 
+export type LegalSourceSummary = {
+  id: string;
+  title: string;
+  citation: string;
+  source_type: "CONSTITUTION" | "TREATY" | "STATUTE" | "REGULATION" | "CASE_LAW" | "GUIDANCE";
+  jurisdiction_code: string;
+  jurisdiction_name: string;
+  url: string;
+  publisher: string;
+  licence: string;
+  effective_date: string | null;
+  retrieved_at: string;
+};
+
 export type SourceCitation = {
   id: string;
-  search_chunk: string;
+  kind: "document" | "legal_source";
+  search_chunk: string | null;
+  legal_source: LegalSourceSummary | null;
   excerpt_reference: string;
   created_at: string;
+};
+
+export type JurisdictionOption = {
+  code: string;
+  display_name: string;
+  level: string;
+  country: string | null;
 };
 
 export type AIOutput = {
@@ -236,6 +259,8 @@ export type AIOutput = {
   content: string;
   status: AIOutputStatus;
   citations: SourceCitation[];
+  jurisdiction_code: string | null;
+  jurisdiction_name: string | null;
   created_at: string;
   updated_at: string;
 };
