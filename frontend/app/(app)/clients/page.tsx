@@ -5,11 +5,12 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
-import { Plus } from "lucide-react";
+import { KeyRound, Plus } from "lucide-react";
 
 import { apiRequest, ApiError } from "@/lib/api-client";
 import { flagEmoji, useI18n } from "@/lib/i18n";
 import { useCountries, useLanguages } from "@/lib/reference";
+import ClientAccounts from "@/components/client-accounts";
 import type { Client } from "@/lib/types";
 
 export default function ClientsPage() {
@@ -18,6 +19,7 @@ export default function ClientsPage() {
   const countriesQuery = useCountries();
   const languagesQuery = useLanguages();
   const [formError, setFormError] = useState<string | null>(null);
+  const [openAccounts, setOpenAccounts] = useState<string | null>(null);
   const clientsQuery = useQuery({
     queryKey: ["clients"],
     queryFn: () => apiRequest<Client[]>("/api/v1/clients/"),
@@ -94,7 +96,16 @@ export default function ClientsPage() {
                       </span>
                     )}
                   </span>
+                  {openAccounts === client.id && <ClientAccounts clientId={client.id} />}
                 </div>
+                <button
+                  aria-expanded={openAccounts === client.id}
+                  className="small-button"
+                  onClick={() => setOpenAccounts(openAccounts === client.id ? null : client.id)}
+                  type="button"
+                >
+                  <KeyRound size={13} aria-hidden="true" /> {t("clients.accounts.manage")}
+                </button>
               </article>
             ))}
           </div>

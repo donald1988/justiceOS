@@ -13,8 +13,10 @@ from apps.matters.models import Matter
 class PortalClientSerializer(serializers.ModelSerializer):
     class Meta:
         model = Client
-        fields = ("id", "display_name")
+        fields = ("id", "display_name", "organization_name")
         read_only_fields = fields
+
+    organization_name = serializers.CharField(source="organization.name", read_only=True)
 
 
 class PortalMatterSerializer(serializers.ModelSerializer):

@@ -24,6 +24,7 @@ class Notification(models.Model):
         PAYMENT_RECEIVED = "PAYMENT_RECEIVED", "Payment received"
         CREDENTIAL_REVIEWED = "CREDENTIAL_REVIEWED", "Credential reviewed"
         DEADLINE_REMINDER = "DEADLINE_REMINDER", "Deadline reminder"
+        CLIENT_ACCOUNT_CONNECTED = "CLIENT_ACCOUNT_CONNECTED", "Client account connected"
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     recipient = models.ForeignKey(

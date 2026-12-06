@@ -1,7 +1,9 @@
 from django.urls import path
 
 from .views import (
+    PortalClientDisconnectView,
     PortalClientListView,
+    PortalConnectCodeView,
     PortalDocumentDetailView,
     PortalDocumentDownloadView,
     PortalMatterDetailView,
@@ -12,6 +14,12 @@ from .views import (
 
 urlpatterns = [
     path("clients/", PortalClientListView.as_view(), name="portal-client-list"),
+    path("connect-code/", PortalConnectCodeView.as_view(), name="portal-connect-code"),
+    path(
+        "clients/<uuid:client_id>/disconnect/",
+        PortalClientDisconnectView.as_view(),
+        name="portal-client-disconnect",
+    ),
     path(
         "clients/<uuid:client_id>/matters/",
         PortalMatterListView.as_view(),

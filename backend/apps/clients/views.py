@@ -1,12 +1,14 @@
 from django.core.exceptions import ValidationError
 from rest_framework import permissions, status
 from rest_framework.response import Response
+from rest_framework.throttling import UserRateThrottle
 from rest_framework.views import APIView
 
 from apps.organizations.models import OrganizationMembership
 from apps.organizations.policies import has_permission
 
-from .models import Client
+from .connect import connect_client_account, disconnect_client_account, preview_account
+from .models import Client, ClientPortalAccess
 from .serializers import (
     ClientCreateSerializer,
     ClientPortalInvitationAcceptSerializer,
@@ -111,3 +113,107 @@ class ClientPortalInvitationAcceptView(APIView):
         except ValidationError as error:
             return Response({"detail": str(error)}, status=status.HTTP_400_BAD_REQUEST)
         return Response({"client_id": str(access.client_id), "is_active": access.is_active})
+
+
+class ConnectCodeThrottle(UserRateThrottle):
+    """Codes are short enough to type: cap guesses per lawyer."""
+
+    scope = "client_connect_code"
+    rate = "30/hour"
+
+
+def _managed_client(request, client_id):
+    """(client, error response) for a client the active member may manage portal access for."""
+    membership = _active_membership(request)
+    if membership is None or not has_permission(
+        membership=membership, permission_code="client.portal_invite"
+    ):
+        return None, Response({"detail": "Client access denied."}, status=status.HTTP_403_FORBIDDEN)
+    client = (
+        Client.objects.for_organization(membership.organization_id)
+        .select_related("organization")
+        .filter(id=client_id)
+        .first()
+    )
+    if client is None:
+        return None, Response({"detail": "Client not found."}, status=status.HTTP_404_NOT_FOUND)
+    return client, None
+
+
+def _account_rows(client: Client) -> list[dict]:
+    from .connect import mask_email
+
+    accesses = ClientPortalAccess.objects.filter(client=client, is_active=True).select_related(
+        "user"
+    )
+    return [
+        {
+            "id": str(access.id),
+            "name": f"{access.user.first_name} {access.user.last_name}".strip(),
+            "email": mask_email(access.user.email),
+            "connected_at": access.accepted_at,
+        }
+        for access in accesses
+    ]
+
+
+class ClientAccountsView(APIView):
+    """GET: the client accounts connected to this client file. POST {code}: connect one."""
+
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get_throttles(self):
+        return [ConnectCodeThrottle()] if self.request.method == "POST" else []
+
+    def get(self, request, client_id):
+        client, error = _managed_client(request, client_id)
+        if error:
+            return error
+        return Response(_account_rows(client))
+
+    def post(self, request, client_id):
+        client, error = _managed_client(request, client_id)
+        if error:
+            return error
+        try:
+            connect_client_account(
+                client=client, code=str(request.data.get("code", "")), connected_by=request.user
+            )
+        except ValidationError as validation_error:
+            return Response(
+                {"detail": validation_error.messages[0]}, status=status.HTTP_400_BAD_REQUEST
+            )
+        return Response(_account_rows(client), status=status.HTTP_201_CREATED)
+
+
+class ClientAccountPreviewView(APIView):
+    """POST {code}: whose account a code belongs to, to confirm before connecting."""
+
+    permission_classes = [permissions.IsAuthenticated]
+    throttle_classes = [ConnectCodeThrottle]
+
+    def post(self, request, client_id):
+        client, error = _managed_client(request, client_id)
+        if error:
+            return error
+        try:
+            preview = preview_account(client=client, code=str(request.data.get("code", "")))
+        except ValidationError as validation_error:
+            return Response(
+                {"detail": validation_error.messages[0]}, status=status.HTTP_400_BAD_REQUEST
+            )
+        return Response(preview)
+
+
+class ClientAccountDetailView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def delete(self, request, client_id, access_id):
+        client, error = _managed_client(request, client_id)
+        if error:
+            return error
+        access = ClientPortalAccess.objects.filter(client=client, id=access_id).first()
+        if access is None:
+            return Response({"detail": "Account not found."}, status=status.HTTP_404_NOT_FOUND)
+        disconnect_client_account(access=access, disconnected_by=request.user)
+        return Response(status=status.HTTP_204_NO_CONTENT)

@@ -315,6 +315,7 @@ export type Deadline = {
 export type PortalClient = {
   id: string;
   display_name: string;
+  organization_name: string;
 };
 
 export type PortalMatter = {

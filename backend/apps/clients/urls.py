@@ -1,6 +1,9 @@
 from django.urls import path
 
 from .views import (
+    ClientAccountDetailView,
+    ClientAccountPreviewView,
+    ClientAccountsView,
     ClientDetailView,
     ClientListCreateView,
     ClientPortalInvitationAcceptView,
@@ -10,6 +13,17 @@ from .views import (
 urlpatterns = [
     path("", ClientListCreateView.as_view(), name="client-list-create"),
     path("<uuid:client_id>/", ClientDetailView.as_view(), name="client-detail"),
+    path("<uuid:client_id>/accounts/", ClientAccountsView.as_view(), name="client-accounts"),
+    path(
+        "<uuid:client_id>/accounts/preview/",
+        ClientAccountPreviewView.as_view(),
+        name="client-account-preview",
+    ),
+    path(
+        "<uuid:client_id>/accounts/<uuid:access_id>/",
+        ClientAccountDetailView.as_view(),
+        name="client-account-detail",
+    ),
     path(
         "<uuid:client_id>/portal-invitations/",
         ClientPortalInviteView.as_view(),

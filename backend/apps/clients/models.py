@@ -90,3 +90,18 @@ class ClientPortalInvitation(models.Model):
 
     class Meta:
         indexes = [models.Index(fields=["organization", "email"])]
+
+
+class ClientConnectCode(models.Model):
+    """A one-time code a client gives their lawyer so the firm can connect this exact account to
+    its client file. There is deliberately no way to search or browse client accounts: the
+    client decides who can connect by sharing the code. It changes after every use."""
+
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="client_connect_code"
+    )
+    code = models.CharField(max_length=9, unique=True)
+    created_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self) -> str:
+        return f"Connect code for {self.user_id}"

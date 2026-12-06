@@ -3,7 +3,8 @@ from rest_framework import permissions, status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.clients.models import Client
+from apps.clients.connect import disconnect_client_account, get_connect_code, rotate_connect_code
+from apps.clients.models import Client, ClientPortalAccess
 from apps.documents.models import Document, DocumentVersion
 from apps.documents.policies import client_can_access_document
 from apps.documents.services import content_disposition_header
@@ -153,3 +154,31 @@ class PortalMatterMessageListView(APIView):
             body=serializer.validated_data["body"],
         )
         return Response(MatterMessageSerializer(message).data, status=status.HTTP_201_CREATED)
+
+
+class PortalConnectCodeView(APIView):
+    """The signed-in person's one-time code to give a lawyer. POST makes a new one (e.g. if
+    they shared it by mistake): the old code stops working immediately."""
+
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+        return Response({"code": get_connect_code(request.user).code})
+
+    def post(self, request):
+        return Response({"code": rotate_connect_code(request.user).code})
+
+
+class PortalClientDisconnectView(APIView):
+    """The client ends a firm's connection to their account."""
+
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request, client_id):
+        access = ClientPortalAccess.objects.filter(
+            client_id=client_id, user=request.user, is_active=True
+        ).first()
+        if access is None:
+            return Response({"detail": "Not found."}, status=status.HTTP_404_NOT_FOUND)
+        disconnect_client_account(access=access, disconnected_by=request.user)
+        return Response(status=status.HTTP_204_NO_CONTENT)

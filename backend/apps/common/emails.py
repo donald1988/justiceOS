@@ -194,6 +194,26 @@ EMAILS: dict[str, dict[str, tuple[str, str]]] = {
             "La consulta del {when} fue cancelada. {reason}",
         ),
     },
+    "client.account_connected": {
+        "en": (
+            "{firm} connected your JusticeOS account",
+            "{firm} connected your account to their client file using the code you gave them. "
+            "You'll see what they share with you in your client portal. If you don't recognise "
+            "this firm, disconnect it from your portal.",
+        ),
+        "fr": (
+            "{firm} a connecté votre compte JusticeOS",
+            "{firm} a connecté votre compte à son dossier client avec le code que vous lui avez "
+            "donné. Vous verrez ce qu’il partage avec vous dans votre portail client. Si vous ne "
+            "connaissez pas ce cabinet, déconnectez-le depuis votre portail.",
+        ),
+        "es": (
+            "{firm} conectó su cuenta de JusticeOS",
+            "{firm} conectó su cuenta a su expediente de cliente con el código que usted le dio. "
+            "Verá lo que comparta con usted en su portal de clientes. Si no reconoce este "
+            "despacho, desconéctelo desde su portal.",
+        ),
+    },
     "deadline.reminder": {
         "en": (
             "Deadline reminder: {title}",

@@ -488,3 +488,12 @@ select.text-input { appearance:auto; cursor:pointer; }
 .intake-answers div { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:12px; padding:4px 0; border-bottom:1px dashed #edf0ef; }
 .intake-answers dt { color:var(--muted); }
 .intake-answers dd { margin:0; font-weight:600; text-align:right; }
+
+/* client account connection */
+.connect-code { font: 600 28px/1.2 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: .12em; margin: 8px 0 12px; }
+.connect-code-input { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; text-transform: uppercase; letter-spacing: .08em; max-width: 160px; }
+.client-accounts { display: grid; gap: 6px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line, rgba(127,127,127,.25)); }
+.client-account-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 0; }
+.client-account-form { display: grid; gap: 4px; }
+.portal-firm-row { display: flex; align-items: center; gap: 8px; }
+.portal-firm-row .matter-row { flex: 1; min-width: 0; }

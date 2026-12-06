@@ -92,6 +92,7 @@ export const billingEn = {
   "notif.PAYMENT_RECEIVED.title": "Payment of {amount} received for {number} from {client}",
   "notif.CREDENTIAL_REVIEWED.title": "Your credential review is complete: {credential}",
   "notif.DEADLINE_REMINDER.title": "Deadline reminder: {title}",
+  "notif.CLIENT_ACCOUNT_CONNECTED.title": "{firm} connected your account to their client file",
 };
 
 export type BillingKey = keyof typeof billingEn;
@@ -189,6 +190,7 @@ export const billingFr: Record<BillingKey, string> = {
   "notif.PAYMENT_RECEIVED.title": "Paiement de {amount} reçu pour {number} de {client}",
   "notif.CREDENTIAL_REVIEWED.title": "La vérification de votre titre est terminée : {credential}",
   "notif.DEADLINE_REMINDER.title": "Rappel d’échéance : {title}",
+  "notif.CLIENT_ACCOUNT_CONNECTED.title": "{firm} a connecté votre compte à son dossier client",
 };
 
 export const billingEs: Record<BillingKey, string> = {
@@ -284,4 +286,5 @@ export const billingEs: Record<BillingKey, string> = {
   "notif.PAYMENT_RECEIVED.title": "Pago de {amount} recibido por {number} de {client}",
   "notif.CREDENTIAL_REVIEWED.title": "La revisión de su credencial ha terminado: {credential}",
   "notif.DEADLINE_REMINDER.title": "Recordatorio de plazo: {title}",
+  "notif.CLIENT_ACCOUNT_CONNECTED.title": "{firm} conectó su cuenta a su expediente de cliente",
 };

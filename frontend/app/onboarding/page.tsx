@@ -16,7 +16,7 @@ import {
   LanguageSwitcher,
 } from "@/components/region-fields";
 
-type AccountType = "INDIVIDUAL" | "LAW_FIRM";
+type AccountType = "INDIVIDUAL" | "LAW_FIRM" | "CLIENT";
 type Step = "use" | "firm" | "region" | "practice" | "areas";
 
 function toggle(list: string[], code: string): string[] {
@@ -195,8 +195,22 @@ export default function OnboardingPage() {
               >
                 {t("onboarding.firm")}
               </button>
+              <button
+                className={accountType === "CLIENT" ? "onboarding-option selected" : "onboarding-option"}
+                onClick={() => setAccountType("CLIENT")}
+                type="button"
+              >
+                {t("onboarding.client")}
+              </button>
             </div>
-            <button className="new-button auth-submit" disabled={!accountType} onClick={next} type="button">
+            {accountType === "CLIENT" && <p className="subtle small-note">{t("onboarding.clientHint")}</p>}
+            <button
+              className="new-button auth-submit"
+              disabled={!accountType}
+              // Clients need no firm: their portal shows the code to give their lawyer.
+              onClick={accountType === "CLIENT" ? () => router.push("/portal") : next}
+              type="button"
+            >
               {t("common.continue")}
             </button>
           </>
