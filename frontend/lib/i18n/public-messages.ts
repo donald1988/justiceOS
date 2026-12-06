@@ -120,6 +120,7 @@ export const publicEn = {
   "dir.empty": "No listings match your search yet.",
   "dir.loading": "Loading...",
   "dir.showMore": "Show more",
+  "dir.clearFilters": "Clear filters",
   "dir.onlineBooking": "Online booking",
   "dir.onlineBookingHint": "Book a time directly from their calendar",
   "dir.verifiedBy": "Credential verified by JusticeOS:",
@@ -160,6 +161,9 @@ export const publicEn = {
   "intake.send": "Send request",
   "intake.draftNote": "Your answers are saved on this device until you send them.",
   "intake.failed": "Could not send your request.",
+  "intake.yes": "Yes",
+  "intake.no": "No",
+  "intake.chooseOne": "Choose…",
 };
 
 export type PublicKey = keyof typeof publicEn;
@@ -276,6 +280,7 @@ export const publicFr: Record<PublicKey, string> = {
   "dir.empty": "Aucune fiche ne correspond à votre recherche pour l’instant.",
   "dir.loading": "Chargement...",
   "dir.showMore": "Afficher plus",
+  "dir.clearFilters": "Effacer les filtres",
   "dir.onlineBooking": "Réservation en ligne",
   "dir.onlineBookingHint": "Réservez un créneau directement dans son agenda",
   "dir.verifiedBy": "Titre vérifié par JusticeOS :",
@@ -316,6 +321,9 @@ export const publicFr: Record<PublicKey, string> = {
   "intake.send": "Envoyer la demande",
   "intake.draftNote": "Vos réponses sont conservées sur cet appareil jusqu’à leur envoi.",
   "intake.failed": "Impossible d’envoyer votre demande.",
+  "intake.yes": "Oui",
+  "intake.no": "Non",
+  "intake.chooseOne": "Choisir…",
 };
 
 export const publicEs: Record<PublicKey, string> = {
@@ -430,6 +438,7 @@ export const publicEs: Record<PublicKey, string> = {
   "dir.empty": "Todavía no hay perfiles que coincidan con su búsqueda.",
   "dir.loading": "Cargando...",
   "dir.showMore": "Mostrar más",
+  "dir.clearFilters": "Borrar filtros",
   "dir.onlineBooking": "Reserva en línea",
   "dir.onlineBookingHint": "Reserve una cita directamente en su calendario",
   "dir.verifiedBy": "Credencial verificada por JusticeOS:",
@@ -470,4 +479,7 @@ export const publicEs: Record<PublicKey, string> = {
   "intake.send": "Enviar solicitud",
   "intake.draftNote": "Sus respuestas se guardan en este dispositivo hasta que las envíe.",
   "intake.failed": "No se pudo enviar su solicitud.",
+  "intake.yes": "Sí",
+  "intake.no": "No",
+  "intake.chooseOne": "Elegir…",
 };

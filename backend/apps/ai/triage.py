@@ -375,15 +375,28 @@ def _triage_schema(area_codes: list[str]) -> dict:
     }
 
 
+def _answer_lines(inquiry) -> list[str]:
+    from apps.professionals.intake import answers_for_display
+
+    rows = answers_for_display(
+        getattr(inquiry, "intake_template", None), getattr(inquiry, "intake_answers", {}), "en"
+    )
+    return [f"Intake — {row['label']}: {row['value']}" for row in rows]
+
+
 def _inquiry_document(inquiry: DirectoryInquiry) -> str:
     area = inquiry.practice_area.display_name if inquiry.practice_area else "not selected"
     urgency = inquiry.get_urgency_display() if inquiry.urgency else "not given"
+    governing = getattr(getattr(inquiry, "matter_jurisdiction", None), "display_name", None)
+    governing = governing or "not given"
     lines = [
         f"Prospect-selected area: {area}",
         f"Prospect-selected urgency: {urgency}",
         f"Date the prospect was given: {inquiry.known_deadline or 'none'}",
         f"Today's date: {date.today()}",
         f"Other parties named: {', '.join(inquiry.other_parties) or 'none'}",
+        f"Governing jurisdiction given: {governing}",
+        *_answer_lines(inquiry),
         "",
         "Message:",
         inquiry.message or "",

@@ -205,6 +205,8 @@ def create_directory_inquiry(
     known_deadline=None,
     other_parties: list[str] | None = None,
     notice_acknowledged: bool = False,
+    matter_jurisdiction=None,
+    answers: dict | None = None,
 ) -> DirectoryInquiry:
     """Booking a consultation requires an account: `requested_by` is always a real,
     authenticated user, and their account email is the only email we trust for contact —
@@ -212,10 +214,18 @@ def create_directory_inquiry(
 
     The structured intake fields are optional so the online-booking path (which captures a
     short note) keeps working; the directory intake form requires the notice acknowledgement."""
+    from .intake import resolve_template, validate_answers
+
+    template = resolve_template(legal_professional.organization.country, practice_area)
+    cleaned_answers = validate_answers(template, answers) if template is not None else {}
     inquiry = DirectoryInquiry.objects.create(
         legal_professional=legal_professional,
         organization=legal_professional.organization,
         requested_by=requested_by,
+        matter_jurisdiction=matter_jurisdiction,
+        intake_template=template if cleaned_answers else None,
+        intake_template_version=template.version if cleaned_answers and template else None,
+        intake_answers=cleaned_answers,
         name=name,
         email=requested_by.email,
         phone=phone,

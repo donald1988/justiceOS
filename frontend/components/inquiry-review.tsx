@@ -231,6 +231,21 @@ export default function InquiryReview({ inquiry }: { inquiry: DirectoryInquiry }
         )}
       </div>
       <p className="inquiry-message">{inquiry.message}</p>
+      {inquiry.matter_jurisdiction_name && (
+        <p className="subtle small-note">
+          {t("match.matterJurisdiction")} <strong>{inquiry.matter_jurisdiction_name}</strong>
+        </p>
+      )}
+      {inquiry.intake_answers.length > 0 && (
+        <dl className="intake-answers">
+          {inquiry.intake_answers.map((row) => (
+            <div key={row.id}>
+              <dt>{row.label}</dt>
+              <dd>{typeof row.value === "boolean" ? (row.value ? t("intake.yes") : t("intake.no")) : String(row.value)}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
       {inquiry.other_parties.length > 0 && (
         <p className="subtle small-note">
           {t("inq.otherParties", { names: inquiry.other_parties.join(", ") })}

@@ -527,6 +527,8 @@ export type DirectoryInquiry = {
   known_deadline: string | null;
   other_parties: string[];
   notice_acknowledged_at: string | null;
+  matter_jurisdiction_name: string | null;
+  intake_answers: { id: string; label: string; value: string | number | boolean }[];
   ai_triage: InquiryTriage | Record<string, never>;
   status: "NEW" | "ACCEPTED" | "DECLINED";
   decided_at: string | null;

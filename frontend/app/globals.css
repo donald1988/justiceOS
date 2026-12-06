@@ -479,3 +479,9 @@ select.text-input { appearance:auto; cursor:pointer; }
 .match-reasons li.caution { color:#7a5416; }
 .match-ai { margin:8px 0 0; padding:8px 10px; border-radius:6px; background:#f7f4fc; color:#33424c; font-size:12px; }
 .verified-icon { color:var(--green); }
+
+.intake-question { display:grid; gap:4px; }
+.intake-answers { display:grid; gap:4px; margin:4px 0 0; font-size:12px; }
+.intake-answers div { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:12px; padding:4px 0; border-bottom:1px dashed #edf0ef; }
+.intake-answers dt { color:var(--muted); }
+.intake-answers dd { margin:0; font-weight:600; text-align:right; }

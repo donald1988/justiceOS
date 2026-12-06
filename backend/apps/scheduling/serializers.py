@@ -162,6 +162,9 @@ class BookingCreateSerializer(serializers.Serializer):
     client_timezone = serializers.CharField(
         max_length=64, required=False, allow_blank=True, default=""
     )
+    matter_jurisdiction = serializers.CharField(
+        max_length=16, required=False, allow_blank=True, default=""
+    )
 
 
 class BookingSerializer(serializers.ModelSerializer):

@@ -353,12 +353,32 @@ export default function DirectoryPage() {
   // context restored from storage or the URL, the session, cached reference data). Because the
   // Suspense boundary hydrates after those providers have already updated, rendering it during
   // hydration produced a server/client mismatch. Render it on the client only.
+  // The header/footer don't depend on that state, so they always render: the page is never
+  // blank while the client part starts (or if it fails to).
   const hydrated = useHydrated();
-  if (!hydrated) return null;
   return (
-    <Suspense fallback={null}>
-      <DirectoryPageContent />
-    </Suspense>
+    <main className="landing-shell">
+      <PublicHeader />
+      <section className="landing-section">
+        {hydrated ? (
+          <Suspense fallback={<DirectoryLoading />}>
+            <DirectoryPageContent />
+          </Suspense>
+        ) : (
+          <DirectoryLoading />
+        )}
+      </section>
+      <PublicFooter />
+    </main>
+  );
+}
+
+function DirectoryLoading() {
+  const { t } = useI18n();
+  return (
+    <p aria-live="polite" className="empty-state">
+      {t("dir.loading")}
+    </p>
   );
 }
 
@@ -373,7 +393,14 @@ function DirectoryPageContent() {
   const country = useCountry(context.country);
   const levels = country?.search_levels ?? NO_LEVELS;
   const practiceArea = context.practiceArea;
-  const division = deepestDivision(context, levels) || context.divisions.PENDING || "";
+  // A division from a link is only meaningful if this country searches by divisions at all
+  // (Cameroon searches by city directly), so a leftover one is ignored and then dropped.
+  const pendingDivision = levels.length > 0 ? context.divisions.PENDING || "" : "";
+  const division = deepestDivision(context, levels) || pendingDivision;
+  const strayDivision = Boolean(country) && levels.length === 0 && Boolean(context.divisions.PENDING);
+  useEffect(() => {
+    if (strayDivision) dispatch({ type: "division", level: "", id: "", levels: [] });
+  }, [strayDivision, dispatch]);
   const [professionalType, setProfessionalType] = useState(searchParams.get("category") ?? "");
   const [query, setQuery] = useState(searchParams.get("q") ?? "");
   const [verifiedOnly, setVerifiedOnly] = useState(searchParams.get("verified") === "1");
@@ -420,7 +447,7 @@ function DirectoryPageContent() {
   useEffect(() => {
     if (!appliedUrl.current) return;
     const params = toSearchParams(context, levels);
-    if (!params.get("division") && context.divisions.PENDING) params.set("division", context.divisions.PENDING);
+    if (!params.get("division") && pendingDivision) params.set("division", pendingDivision);
     if (professionalType) params.set("category", professionalType);
     if (consultation) params.set("consultation", consultation);
     if (licensedIn) params.set("licensed_in", licensedIn);
@@ -428,7 +455,7 @@ function DirectoryPageContent() {
     if (next !== searchParams.toString()) {
       router.replace(next ? `${pathname}?${next}` : pathname, { scroll: false });
     }
-  }, [context, levels, professionalType, consultation, licensedIn, pathname, router, searchParams]);
+  }, [context, levels, pendingDivision, professionalType, consultation, licensedIn, pathname, router, searchParams]);
 
   // Switching country drops a licence filter that belongs to the previous country.
   const activeLicensedIn = licensingJurisdictions.some((j) => j.code === licensedIn) ? licensedIn : "";
@@ -471,11 +498,23 @@ function DirectoryPageContent() {
   const results = directoryQuery.data?.pages.flatMap((page) => page.results) ?? [];
   const total = directoryQuery.data?.pages[0]?.count;
 
-  return (
-    <main className="landing-shell">
-      <PublicHeader />
+  function clearFilters() {
+    dispatch({ type: "practiceArea", practiceArea: "" });
+    if (context.country) dispatch({ type: "division", level: "", id: "", levels: [] });
+    setProfessionalType("");
+    setQuery("");
+    setVerifiedOnly(false);
+    setBookableOnly(false);
+    setConsultation("");
+    setLicensedIn("");
+  }
+  const hasFilters = Boolean(
+    practiceArea || context.city || division || professionalType || query || verifiedOnly ||
+      bookableOnly || consultation || licensedIn
+  );
 
-      <section className="landing-section">
+  return (
+    <>
         <p className="eyebrow">{t("dir.eyebrow")}</p>
         <h2>{t("dir.title")}</h2>
         <p className="subtle">{t("dir.lead")}</p>
@@ -604,7 +643,14 @@ function DirectoryPageContent() {
             <p className="field-error">{t("dir.loadError")}</p>
           )}
           {directoryQuery.isSuccess && results.length === 0 && (
-            <p className="empty-state">{mode === "firms" ? t("firm.empty") : t("dir.empty")}</p>
+            <div className="empty-state">
+              <p>{mode === "firms" ? t("firm.empty") : t("dir.empty")}</p>
+              {hasFilters && (
+                <button className="small-button" onClick={clearFilters} type="button">
+                  {t("dir.clearFilters")}
+                </button>
+              )}
+            </div>
           )}
           {mode === "firms"
             ? (results as Firm[]).map((firm) => <FirmCard firm={firm} key={firm.id} />)
@@ -624,9 +670,6 @@ function DirectoryPageContent() {
             </button>
           </div>
         )}
-      </section>
-
-      <PublicFooter />
-    </main>
+    </>
   );
 }

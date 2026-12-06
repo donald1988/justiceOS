@@ -343,6 +343,7 @@ def book_consultation(
     phone: str = "",
     message: str = "",
     client_timezone: str = "",
+    matter_jurisdiction: str = "",
     now: datetime | None = None,
 ) -> ConsultationBooking:
     from apps.professionals.services import create_directory_inquiry
@@ -371,6 +372,13 @@ def book_consultation(
     meeting = create_meeting(
         profile=profile, location_type=location_type, client_phone=phone, host_name=host_name
     )
+    from apps.jurisdictions.models import Jurisdiction
+
+    governing = (
+        Jurisdiction.objects.filter(code=matter_jurisdiction.upper(), is_active=True).first()
+        if matter_jurisdiction
+        else None
+    )
     inquiry = create_directory_inquiry(
         legal_professional=professional,
         requested_by=requested_by,
@@ -378,6 +386,7 @@ def book_consultation(
         phone=phone,
         message=message or "Consultation booked online.",
         notify=False,
+        matter_jurisdiction=governing,
     )
     event = CalendarEvent.objects.create(
         organization_id=host.organization_id,
@@ -409,6 +418,7 @@ def book_consultation(
         meeting_url=meeting.join_url,
         event=event,
         inquiry=inquiry,
+        matter_jurisdiction=governing,
     )
     _create_booking_tasks(booking=booking, needs_manual_link=meeting.needs_manual_link, now=now)
 

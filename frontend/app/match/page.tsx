@@ -59,7 +59,7 @@ function MatchContent() {
     enabled: Boolean(context.country),
   });
   const jurisdictions = (jurisdictionsQuery.data ?? []).filter((j) => j.level !== "SUPRANATIONAL");
-  const [matter, setMatter] = useState("");
+  const [matter, setMatter] = useState(context.matterJurisdiction);
   const [description, setDescription] = useState("");
   const [language, setLanguage] = useState("");
   const [consultation, setConsultation] = useState("");
@@ -136,7 +136,10 @@ function MatchContent() {
           className="text-input"
           disabled={!context.country}
           id="matter-jurisdiction"
-          onChange={(event) => setMatter(event.target.value)}
+          onChange={(event) => {
+            setMatter(event.target.value);
+            dispatch({ type: "matterJurisdiction", jurisdiction: event.target.value });
+          }}
           required
           value={matterCode}
         >

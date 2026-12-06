@@ -398,11 +398,14 @@ class DirectoryInquiryCreateView(APIView):
             return Response({"detail": "Listing not found."}, status=status.HTTP_404_NOT_FOUND)
         serializer = DirectoryInquiryCreateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        create_directory_inquiry(
-            legal_professional=professional,
-            requested_by=request.user,
-            **serializer.validated_data,
-        )
+        try:
+            create_directory_inquiry(
+                legal_professional=professional,
+                requested_by=request.user,
+                **serializer.validated_data,
+            )
+        except ValidationError as error:
+            return Response({"detail": error.messages}, status=status.HTTP_400_BAD_REQUEST)
         return Response({"detail": "Your request has been sent."}, status=status.HTTP_201_CREATED)
 
 
@@ -419,8 +422,14 @@ class DirectoryInquiryListView(APIView):
             return Response({"detail": "No active organization."}, status=status.HTTP_403_FORBIDDEN)
         inquiries = DirectoryInquiry.objects.filter(
             organization=membership.organization
-        ).select_related("legal_professional__user", "practice_area")
-        return Response(DirectoryInquirySerializer(inquiries, many=True).data)
+        ).select_related(
+            "legal_professional__user", "practice_area", "matter_jurisdiction", "intake_template"
+        )
+        return Response(
+            DirectoryInquirySerializer(
+                inquiries, many=True, context={"language": request_language_code(request)}
+            ).data
+        )
 
 
 class DirectoryInquiryConflictsView(APIView):
@@ -957,5 +966,30 @@ class MatchView(APIView):
                     }
                     for index, candidate in enumerate(candidates)
                 ],
+            }
+        )
+
+
+class IntakeTemplateView(APIView):
+    """Public: extra intake questions for `?country=CM&practice_area=FAMILY_LAW` (localized).
+    General reference content — the client's answers are only ever sent with an inquiry."""
+
+    permission_classes = [permissions.AllowAny]
+
+    def get(self, request):
+        from .intake import localized_questions, resolve_template
+
+        country = Country.objects.filter(
+            code=(request.query_params.get("country") or "").upper()
+        ).first()
+        area = PracticeArea.objects.filter(
+            code=request.query_params.get("practice_area") or "", is_active=True
+        ).first()
+        template = resolve_template(country, area) if (country or area) else None
+        return Response(
+            {
+                "template_id": str(template.id) if template else None,
+                "version": template.version if template else None,
+                "questions": localized_questions(template, request_language_code(request)),
             }
         )

@@ -1,6 +1,6 @@
 "use client";
 
-import { useDeferredValue, useId, useState } from "react";
+import { useDeferredValue, useEffect, useId, useState } from "react";
 import { MapPin, X } from "lucide-react";
 
 import { flagEmoji, useI18n } from "@/lib/i18n";
@@ -35,6 +35,12 @@ export function CityCombobox({
   const [active, setActive] = useState(0);
   const query = useDeferredValue(text.trim());
   const selected = useCity(value);
+  // A remembered city that no longer exists (or belongs elsewhere) is dropped, not kept as an
+  // invisible filter that empties every search.
+  const staleCity = Boolean(value) && selected.isError;
+  useEffect(() => {
+    if (staleCity) onChange(null);
+  }, [staleCity, onChange]);
   const results = useCitySearch(country, division, query, open);
   const options = results.data ?? [];
   const shown = open ? text : (selected.data?.name ?? "");
@@ -136,6 +142,14 @@ function DivisionSelect({
   const { t } = useI18n();
   const id = useId();
   const divisions = useDivisions(country, level, parent || undefined);
+  // Same for a remembered division that isn't in this country (e.g. left over from a link).
+  const staleDivision =
+    Boolean(value) &&
+    divisions.isSuccess &&
+    !divisions.data.some((item) => item.id === value || item.code === value);
+  useEffect(() => {
+    if (staleDivision) onChange("");
+  }, [staleDivision, onChange]);
   // Accept either an id or a legacy code (e.g. ?state=TX) as the current value.
   const current = divisions.data?.find((item) => item.id === value || item.code === value);
   return (

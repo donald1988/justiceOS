@@ -306,3 +306,35 @@ build pass. Not verified in a browser.
 
 **Next:** G6, jurisdiction-aware intake templates and the matter jurisdiction on inquiries and
 bookings.
+
+## 16. Progress — phase G6: jurisdiction-aware intake (2026-12-06)
+
+Backend: 261 tests pass (8 new); mypy, ruff and migration check clean. Frontend checks and build
+pass. Not verified in a browser.
+
+- **`IntakeTemplate`:** extra questions per (country, practice area), JSON-defined with types
+  text/textarea/select/boolean/date/number, en/fr/es labels and `show_if` conditions.
+  - Resolution is most specific first: country+area → area → country.
+  - The schema is validated on save; a template must target something, and `show_if` may only
+    reference earlier questions.
+  - `reviewed` flags legal review; all seeds start unreviewed.
+- **Seeds:** family law for the US (relationship, children, county, time in state, existing
+  orders), Cameroon (civil/customary/religious marriage, matrimonial regime, monogamy/polygamy
+  option, children, place of registration) and France (marriage/PACS/concubinage, marriage
+  contract, agreement, children); employment and immigration for every country. The questions
+  describe the client's situation only and never state a legal rule.
+- **Inquiries** store `matter_jurisdiction`, the template and version used, and validated answers:
+  - unknown ids are dropped and select values must be listed;
+  - `required` applies only to questions currently shown, and hidden answers are discarded.
+- **Bookings** record `matter_jurisdiction` too.
+- **`GET professionals/intake-template/?country&practice_area`** (public, localized).
+- **No re-asking:** the governing jurisdiction chosen on `/match` is kept in the search context and
+  pre-fills the intake form and bookings; AI triage reads the jurisdiction and the answers.
+- **UI:** the intake form shows the jurisdiction (when the country has more than one) and the
+  template's questions with conditions, saved in the draft. The firm's inquiry review shows the
+  jurisdiction and labelled answers.
+
+**Before launch:** each template must be reviewed by a qualified professional of its country.
+
+**Next:** G7, legal-source corpus, jurisdiction-filtered retrieval and the clarify-jurisdiction
+behaviour.

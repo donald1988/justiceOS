@@ -306,6 +306,20 @@ class DirectoryInquiry(models.Model):
         blank=True,
         help_text="When the prospect acknowledged the confidentiality/no-relationship notice.",
     )
+    # The jurisdiction whose law governs the matter, as the prospect understands it. Separate
+    # from where they live or searched; used for routing and template choice only.
+    matter_jurisdiction = models.ForeignKey(
+        "jurisdictions.Jurisdiction",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+    )
+    intake_template = models.ForeignKey(
+        "IntakeTemplate", on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    intake_template_version = models.PositiveIntegerField(null=True, blank=True)
+    intake_answers = models.JSONField(default=dict, blank=True)
     # Latest AI triage suggestion (apps/ai/triage.py); advisory only, never acted on automatically.
     ai_triage = models.JSONField(default=dict, blank=True)
     conflicts_reviewed_by = models.ForeignKey(
@@ -473,3 +487,55 @@ class MatchResult(models.Model):
                 fields=["request", "legal_professional"], name="unique_match_row"
             )
         ]
+
+
+class IntakeTemplate(models.Model):
+    """Extra intake questions for a (country, practice area). The most specific active template
+    wins: country+area → area only → country only. Questions (JSON):
+
+        [{"id": "marriage_type", "type": "select", "required": true,
+          "label": {"en": "...", "fr": "..."}, "help": {...},
+          "options": [{"value": "civil", "label": {"en": "...", "fr": "..."}}],
+          "show_if": {"question": "married", "equals": true}}]
+
+    Types: text, textarea, select, boolean, date, number. Questions describe the client's
+    situation only — they never state legal rules — and every template must be reviewed by a
+    qualified professional for its country before `reviewed` is set."""
+
+    QUESTION_TYPES = ("text", "textarea", "select", "boolean", "date", "number")
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    name = models.CharField(max_length=128)
+    country = models.ForeignKey(
+        "jurisdictions.Country", on_delete=models.CASCADE, null=True, blank=True, related_name="+"
+    )
+    practice_area = models.ForeignKey(
+        PracticeArea,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="intake_templates",
+    )
+    version = models.PositiveIntegerField(default=1)
+    questions = models.JSONField(default=list, blank=True)
+    is_active = models.BooleanField(default=True)
+    reviewed = models.BooleanField(
+        default=False, help_text="Content reviewed by a qualified professional for this country."
+    )
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["country", "practice_area", "-version"]
+        indexes = [models.Index(fields=["country", "practice_area", "is_active"])]
+
+    def __str__(self) -> str:
+        return f"{self.name} v{self.version}"
+
+    def clean(self):
+        from django.core.exceptions import ValidationError
+
+        from .intake import validate_questions
+
+        if self.country_id is None and self.practice_area_id is None:
+            raise ValidationError("Choose a country, a practice area, or both.")
+        validate_questions(self.questions)

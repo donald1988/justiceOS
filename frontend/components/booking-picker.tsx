@@ -7,6 +7,7 @@ import { useState } from "react";
 import { apiRequest, ApiError, formatApiErrorDetail } from "@/lib/api-client";
 import { browserTimeZone, useI18n, type MessageKey } from "@/lib/i18n";
 import { formatDateTime, formatTime, icsUrl, isoDay } from "@/lib/scheduling";
+import { useSearchContext } from "@/lib/search-context";
 import type { ConsultationBooking, LocationType, PublicAvailability } from "@/lib/types";
 
 function LocationIcon({ location }: { location: LocationType }) {
@@ -27,6 +28,7 @@ export default function BookingPicker({
   fallback: React.ReactNode;
 }) {
   const { t, language } = useI18n();
+  const { context } = useSearchContext();
   const timeZone = browserTimeZone();
   const [day, setDay] = useState<string | null>(null);
   const [slot, setSlot] = useState<string | null>(null);
@@ -48,7 +50,16 @@ export default function BookingPicker({
     mutationFn: (locationType: LocationType) =>
       apiRequest<ConsultationBooking>(`/api/v1/scheduling/professionals/${professionalId}/bookings/`, {
         method: "POST",
-        body: { start_at: slot, location_type: locationType, name, phone, message, client_timezone: timeZone },
+        body: {
+          start_at: slot,
+          location_type: locationType,
+          name,
+          phone,
+          message,
+          client_timezone: timeZone,
+          // Governing jurisdiction chosen earlier (matching page), if any — never inferred.
+          matter_jurisdiction: context.matterJurisdiction,
+        },
       }),
     onError: async (mutationError) => {
       setError(

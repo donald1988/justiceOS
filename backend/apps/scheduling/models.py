@@ -273,6 +273,13 @@ class ConsultationBooking(models.Model):
     start_at = models.DateTimeField()
     end_at = models.DateTimeField()
     client_timezone = models.CharField(max_length=64, blank=True)
+    matter_jurisdiction = models.ForeignKey(
+        "jurisdictions.Jurisdiction",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+    )
     location_type = models.CharField(max_length=16, choices=LocationType.choices)
     location_detail = models.CharField(max_length=500, blank=True)
     meeting_url = models.URLField(max_length=500, blank=True)

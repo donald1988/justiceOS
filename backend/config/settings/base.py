@@ -140,7 +140,13 @@ REST_FRAMEWORK = {
 }
 
 REST_FRAMEWORK["DEFAULT_THROTTLE_CLASSES"] = ["rest_framework.throttling.AnonRateThrottle"]
-REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"] = {"anon": "100/hour", "authentication": "10/minute"}
+# General anonymous browsing (directory, reference data). One directory visit makes ~10 calls,
+# so this must be generous; sensitive endpoints (login, inquiries, triage, matching, booking,
+# payments, waitlist) keep their own much stricter throttles.
+REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"] = {
+    "anon": os.getenv("DRF_ANON_THROTTLE_RATE", "2000/hour"),
+    "authentication": "10/minute",
+}
 
 MFA_ENCRYPTION_KEY = os.getenv("MFA_ENCRYPTION_KEY", "")
 if not MFA_ENCRYPTION_KEY:

@@ -404,6 +404,14 @@ class DirectoryInquiryCreateSerializer(serializers.Serializer):
         default=list,
     )
     notice_acknowledged = serializers.BooleanField()
+    matter_jurisdiction = serializers.SlugRelatedField(
+        slug_field="code",
+        queryset=Jurisdiction.objects.filter(is_active=True),
+        required=False,
+        allow_null=True,
+        default=None,
+    )
+    answers = serializers.DictField(required=False, default=dict)
 
     def validate_notice_acknowledged(self, value: bool) -> bool:
         if not value:
@@ -423,6 +431,17 @@ class DirectoryInquirySerializer(serializers.ModelSerializer):
     practice_area_name = serializers.CharField(
         source="practice_area.display_name", default=None, read_only=True
     )
+    matter_jurisdiction_name = serializers.CharField(
+        source="matter_jurisdiction.display_name", default=None, read_only=True
+    )
+    intake_answers = serializers.SerializerMethodField()
+
+    def get_intake_answers(self, inquiry) -> list[dict]:
+        from .intake import answers_for_display
+
+        return answers_for_display(
+            inquiry.intake_template, inquiry.intake_answers, self.context.get("language", "en")
+        )
 
     class Meta:
         model = DirectoryInquiry
@@ -438,6 +457,8 @@ class DirectoryInquirySerializer(serializers.ModelSerializer):
             "known_deadline",
             "other_parties",
             "notice_acknowledged_at",
+            "matter_jurisdiction_name",
+            "intake_answers",
             "ai_triage",
             "status",
             "decided_at",

@@ -2,6 +2,7 @@ from django.contrib import admin, messages
 
 from .models import (
     DirectoryInquiry,
+    IntakeTemplate,
     LegalProfessional,
     PracticeArea,
     PracticeAreaCountry,
@@ -110,3 +111,13 @@ class PracticeAreaAdmin(admin.ModelAdmin):
     search_fields = ("code", "display_name")
     readonly_fields = ("code",)
     inlines = (PracticeAreaCountryInline,)
+
+
+@admin.register(IntakeTemplate)
+class IntakeTemplateAdmin(admin.ModelAdmin):
+    """Country/area intake questions. Bump `version` when changing questions so stored answers
+    keep pointing at what the client actually saw; set `reviewed` only after legal review."""
+
+    list_display = ("name", "country", "practice_area", "version", "is_active", "reviewed")
+    list_filter = ("reviewed", "is_active", "country")
+    search_fields = ("name",)

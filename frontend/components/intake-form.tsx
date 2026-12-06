@@ -1,12 +1,25 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { ShieldAlert } from "lucide-react";
 
 import { apiRequest, ApiError, formatApiErrorDetail } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n";
 import { usePracticeAreas } from "@/lib/reference";
-import type { InquiryUrgency } from "@/lib/types";
+import { useSearchContext } from "@/lib/search-context";
+import type { InquiryUrgency, Jurisdiction } from "@/lib/types";
+
+type Answer = string | boolean | number;
+type Question = {
+  id: string;
+  type: "text" | "textarea" | "select" | "boolean" | "date" | "number";
+  required: boolean;
+  label: string;
+  help: string;
+  options?: { value: string; label: string }[];
+  show_if?: { question: string; equals: Answer };
+};
 
 type Draft = {
   name: string;
@@ -16,6 +29,8 @@ type Draft = {
   urgency: InquiryUrgency;
   knownDeadline: string;
   otherParties: string;
+  matterJurisdiction: string;
+  answers: Record<string, Answer>;
 };
 
 const URGENCY_OPTIONS = ["ROUTINE", "SOON", "URGENT"] as const satisfies readonly InquiryUrgency[];
@@ -63,6 +78,13 @@ export default function IntakeForm({
 }) {
   const { t } = useI18n();
   const practiceAreasQuery = usePracticeAreas(country);
+  const { context } = useSearchContext();
+  const jurisdictionsQuery = useQuery({
+    queryKey: ["public-jurisdictions", country],
+    queryFn: () => apiRequest<Jurisdiction[]>(`/api/v1/jurisdictions/?country=${country}`),
+    enabled: Boolean(country),
+  });
+  const jurisdictions = (jurisdictionsQuery.data ?? []).filter((j) => j.level !== "SUPRANATIONAL");
   const [draft, setDraft] = useState<Draft>(() => ({
     name: defaultName,
     phone: "",
@@ -71,8 +93,28 @@ export default function IntakeForm({
     urgency: "",
     knownDeadline: "",
     otherParties: "",
+    // Reuse what the client already chose on the matching page instead of asking again.
+    matterJurisdiction: context.matterJurisdiction,
+    answers: {},
     ...(typeof window === "undefined" ? {} : readDraft(professionalId)),
   }));
+  const templateQuery = useQuery({
+    queryKey: ["intake-template", country, draft.practiceArea],
+    queryFn: () =>
+      apiRequest<{ questions: Question[] }>(
+        `/api/v1/professionals/intake-template/?${new URLSearchParams({ country, practice_area: draft.practiceArea })}`
+      ),
+    enabled: Boolean(country),
+  });
+  const questions = templateQuery.data?.questions ?? [];
+  const visible = (question: Question) =>
+    !question.show_if || draft.answers[question.show_if.question] === question.show_if.equals;
+  // A single national jurisdiction (e.g. Cameroon) needs no choice.
+  const matterCode = jurisdictions.some((j) => j.code === draft.matterJurisdiction)
+    ? draft.matterJurisdiction
+    : jurisdictions.length === 1
+      ? jurisdictions[0].code
+      : "";
   const [acknowledged, setAcknowledged] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isSending, setIsSending] = useState(false);
@@ -84,6 +126,15 @@ export default function IntakeForm({
 
   function update<K extends keyof Draft>(key: K, value: Draft[K]) {
     setDraft((current) => ({ ...current, [key]: value }));
+  }
+
+  function answer(questionId: string, value: Answer | "") {
+    setDraft((current) => {
+      const answers = { ...current.answers };
+      if (value === "") delete answers[questionId];
+      else answers[questionId] = value;
+      return { ...current, answers };
+    });
   }
 
   async function handleSubmit(event: React.FormEvent) {
@@ -106,6 +157,11 @@ export default function IntakeForm({
             .filter(Boolean)
             .slice(0, 10),
           notice_acknowledged: acknowledged,
+          matter_jurisdiction: matterCode || null,
+          // Only answers to questions currently shown are sent.
+          answers: Object.fromEntries(
+            questions.filter(visible).filter((q) => q.id in draft.answers).map((q) => [q.id, draft.answers[q.id]])
+          ),
         },
       });
       sent.current = true;
@@ -142,6 +198,101 @@ export default function IntakeForm({
           </option>
         ))}
       </select>
+
+      {jurisdictions.length > 1 && (
+        <>
+          <label className="field-label" htmlFor={id("matter")}>
+            {t("match.matterJurisdiction")} <small>({t("common.optional")})</small>
+          </label>
+          <select
+            className="text-input"
+            id={id("matter")}
+            onChange={(event) => update("matterJurisdiction", event.target.value)}
+            value={matterCode}
+          >
+            <option value="">{t("match.chooseJurisdiction")}</option>
+            {jurisdictions.map((jurisdiction) => (
+              <option key={jurisdiction.id} value={jurisdiction.code}>
+                {jurisdiction.display_name}
+              </option>
+            ))}
+          </select>
+        </>
+      )}
+
+      {questions.filter(visible).map((question) => (
+        <div className="intake-question" key={question.id}>
+          {question.type === "boolean" ? (
+            <fieldset className="intake-urgency">
+              <legend className="field-label">
+                {question.label} {!question.required && <small>({t("common.optional")})</small>}
+              </legend>
+              {[true, false].map((value) => (
+                <label className="inline-check" key={String(value)}>
+                  <input
+                    checked={draft.answers[question.id] === value}
+                    name={id(question.id)}
+                    onChange={() => answer(question.id, value)}
+                    required={question.required}
+                    type="radio"
+                  />
+                  {value ? t("intake.yes") : t("intake.no")}
+                </label>
+              ))}
+            </fieldset>
+          ) : (
+            <>
+              <label className="field-label" htmlFor={id(question.id)}>
+                {question.label} {!question.required && <small>({t("common.optional")})</small>}
+              </label>
+              {question.type === "select" ? (
+                <select
+                  className="text-input"
+                  id={id(question.id)}
+                  onChange={(event) => answer(question.id, event.target.value)}
+                  required={question.required}
+                  value={String(draft.answers[question.id] ?? "")}
+                >
+                  <option value="">{t("intake.chooseOne")}</option>
+                  {question.options?.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              ) : question.type === "textarea" ? (
+                <textarea
+                  className="text-input"
+                  id={id(question.id)}
+                  maxLength={2000}
+                  onChange={(event) => answer(question.id, event.target.value)}
+                  required={question.required}
+                  rows={3}
+                  value={String(draft.answers[question.id] ?? "")}
+                />
+              ) : (
+                <input
+                  className="text-input"
+                  id={id(question.id)}
+                  maxLength={500}
+                  onChange={(event) =>
+                    answer(
+                      question.id,
+                      question.type === "number" && event.target.value !== ""
+                        ? Number(event.target.value)
+                        : event.target.value
+                    )
+                  }
+                  required={question.required}
+                  type={question.type === "date" ? "date" : question.type === "number" ? "number" : "text"}
+                  value={String(draft.answers[question.id] ?? "")}
+                />
+              )}
+            </>
+          )}
+          {question.help && <p className="subtle small-note">{question.help}</p>}
+        </div>
+      ))}
 
       <label className="field-label" htmlFor={id("message")}>
         {t("intake.message")}
