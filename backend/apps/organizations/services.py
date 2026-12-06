@@ -9,7 +9,7 @@ from django.utils import timezone
 from django.utils.text import slugify
 
 from apps.audit.services import record_audit_event
-from apps.common.emails import send_email
+from apps.common.emails import frontend_link, send_email
 from apps.common.services import record_outbox_event
 from apps.jurisdictions.services import (
     FALLBACK_COUNTRY,
@@ -41,6 +41,7 @@ ATTORNEY_PERMISSIONS = {
     "court_prep.manage": "Manage court events, preparation checklists, and deadlines.",
     "billing.invoice_view": "View client invoices and payments.",
     "billing.invoice_manage": "Create, issue and void client invoices and record payments.",
+    "contract.manage": "Create contracts and templates and send them for e-signature.",
 }
 
 FIRM_OWNER_PERMISSIONS = {
@@ -65,6 +66,7 @@ FIRM_OWNER_PERMISSIONS = {
     "court_prep.manage": "Manage court events, preparation checklists, and deadlines.",
     "billing.invoice_view": "View client invoices and payments.",
     "billing.invoice_manage": "Create, issue and void client invoices and record payments.",
+    "contract.manage": "Create contracts and templates and send them for e-signature.",
 }
 
 
@@ -191,6 +193,16 @@ def invite_member(*, organization: Organization, invited_by, email: str, role: R
         token_hash=hashlib.sha256(raw_token.encode()).hexdigest(),
         expires_at=timezone.now() + timedelta(days=7),
     )
+    transaction.on_commit(
+        lambda: send_email(
+            key="organization.invitation",
+            recipient=invitation.email,
+            organization=organization.name,
+            inviter=f"{invited_by.first_name} {invited_by.last_name}".strip() or invited_by.email,
+            role=role.name,
+            link=frontend_link("/join", token=raw_token),
+        )
+    )
     record_audit_event(
         action="organization.invitation_created",
         resource_type="invitation",
@@ -211,6 +223,9 @@ def invite_member(*, organization: Organization, invited_by, email: str, role: R
 
 @transaction.atomic
 def accept_invitation(*, user, token: str) -> OrganizationMembership:
+    from apps.accounts.services import require_verified_email
+
+    require_verified_email(user)
     invitation = (
         OrganizationInvitation.objects.select_for_update()
         .select_related("role")
@@ -271,6 +286,7 @@ def create_firm_member(
     first_name: str,
     last_name: str,
     role: Role,
+    temporary_password: str = "",
 ):
     """Directly creates a lawyer's account under the firm, rather than requiring a
     self-service invite-accept round trip: the firm admin picks the name, email, and role,
@@ -288,9 +304,20 @@ def create_firm_member(
 
     enforce_seat_limit(organization=organization)
 
+    if temporary_password:
+        # The admin hands this over in person; it must be changed at first sign-in.
+        from django.contrib.auth.password_validation import validate_password
+
+        validate_password(temporary_password)
     user = User.objects.create_user(
-        email=email, password=secrets.token_urlsafe(18), first_name=first_name, last_name=last_name
+        email=email,
+        password=temporary_password or secrets.token_urlsafe(18),
+        first_name=first_name,
+        last_name=last_name,
     )
+    if temporary_password:
+        user.must_change_password = True
+        user.save(update_fields=["must_change_password"])
     UserProfile.objects.create(user=user, display_name=f"{first_name} {last_name}".strip())
     user.is_email_verified = True
     user.save(update_fields=["is_email_verified"])
@@ -299,21 +326,33 @@ def create_firm_member(
     )
 
     raw_token = secrets.token_urlsafe(32)
-    PasswordResetToken.objects.create(
-        user=user,
-        token_hash=hashlib.sha256(raw_token.encode()).hexdigest(),
-        expires_at=timezone.now() + timedelta(hours=72),
-    )
-    transaction.on_commit(
-        lambda: send_email(
-            key="organization.member_added",
-            user=user,
-            organization=organization.name,
-            inviter=created_by.email,
-            role=role.name,
-            token=raw_token,
+    if temporary_password:
+        transaction.on_commit(
+            lambda: send_email(
+                key="organization.member_added_direct",
+                user=user,
+                organization=organization.name,
+                inviter=created_by.email,
+                role=role.name,
+                link=frontend_link("/login"),
+            )
         )
-    )
+    else:
+        PasswordResetToken.objects.create(
+            user=user,
+            token_hash=hashlib.sha256(raw_token.encode()).hexdigest(),
+            expires_at=timezone.now() + timedelta(hours=72),
+        )
+        transaction.on_commit(
+            lambda: send_email(
+                key="organization.member_added",
+                user=user,
+                organization=organization.name,
+                inviter=created_by.email,
+                role=role.name,
+                link=frontend_link("/set-password", token=raw_token, welcome="1"),
+            )
+        )
     record_audit_event(
         action="organization.member_created",
         resource_type="user",

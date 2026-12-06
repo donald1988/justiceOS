@@ -20,6 +20,7 @@ class MatterSerializer(serializers.ModelSerializer):
             "client",
             "matter_type",
             "practice_area",
+            "firm_practice_area",
             "court",
             "judge",
             "status",
@@ -42,6 +43,7 @@ class MatterCreateSerializer(serializers.Serializer):
     )
     matter_type = serializers.CharField(max_length=64, required=False, allow_blank=True, default="")
     practice_area_id = serializers.UUIDField(required=False, allow_null=True)
+    firm_practice_area_id = serializers.UUIDField(required=False, allow_null=True)
     court = serializers.CharField(max_length=128, required=False, allow_blank=True, default="")
     judge = serializers.CharField(max_length=128, required=False, allow_blank=True, default="")
     stage = serializers.CharField(max_length=64, required=False, allow_blank=True, default="")
@@ -112,3 +114,8 @@ class MatterMessageSerializer(serializers.ModelSerializer):
 
 class MatterMessageCreateSerializer(serializers.Serializer):
     body = serializers.CharField(max_length=8000, trim_whitespace=True)
+
+
+class FirmPracticeAreaSerializer(serializers.Serializer):
+    id = serializers.UUIDField(read_only=True)
+    name = serializers.CharField(min_length=2, max_length=64, trim_whitespace=True)

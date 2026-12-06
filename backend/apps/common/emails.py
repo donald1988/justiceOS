@@ -20,42 +20,85 @@ DEFAULT_LANGUAGE = "en"
 # key -> language -> (subject, body). Placeholders use str.format names.
 EMAILS: dict[str, dict[str, tuple[str, str]]] = {
     "account.verify": {
-        "en": ("Verify your JusticeOS email", "Use this verification token: {token}"),
+        "en": (
+            "Verify your JusticeOS email",
+            "Confirm your email address by opening this link (it expires in 24 hours): {link}",
+        ),
         "fr": (
             "Vérifiez votre adresse e-mail JusticeOS",
-            "Utilisez ce code de vérification : {token}",
+            "Confirmez votre adresse e-mail en ouvrant ce lien (il expire dans 24 heures) : {link}",
         ),
         "es": (
             "Verifique su correo electrónico de JusticeOS",
-            "Use este código de verificación: {token}",
+            "Confirme su dirección de correo abriendo este enlace (caduca en 24 horas): {link}",
         ),
     },
     "account.password_reset": {
-        "en": ("Reset your JusticeOS password", "Use this password reset token: {token}"),
+        "en": (
+            "Reset your JusticeOS password",
+            "Choose a new password here (the link expires in 1 hour): {link}",
+        ),
         "fr": (
             "Réinitialisez votre mot de passe JusticeOS",
-            "Utilisez ce code de réinitialisation du mot de passe : {token}",
+            "Choisissez un nouveau mot de passe ici (le lien expire dans 1 heure) : {link}",
         ),
         "es": (
             "Restablezca su contraseña de JusticeOS",
-            "Use este código para restablecer la contraseña: {token}",
+            "Elija una nueva contraseña aquí (el enlace caduca en 1 hora): {link}",
         ),
     },
     "organization.member_added": {
         "en": (
             "You've been added to {organization} on JusticeOS",
             "{inviter} added you to {organization} as {role}. "
-            "Set your password using this token: {token}",
+            "Set your password to get started: {link}",
         ),
         "fr": (
             "Vous avez été ajouté(e) à {organization} sur JusticeOS",
             "{inviter} vous a ajouté(e) à {organization} en tant que {role}. "
-            "Définissez votre mot de passe avec ce code : {token}",
+            "Définissez votre mot de passe pour commencer : {link}",
         ),
         "es": (
             "Le han añadido a {organization} en JusticeOS",
             "{inviter} le añadió a {organization} como {role}. "
-            "Defina su contraseña con este código: {token}",
+            "Defina su contraseña para empezar: {link}",
+        ),
+    },
+    "organization.member_added_direct": {
+        "en": (
+            "Your {organization} account on JusticeOS is ready",
+            "{inviter} created your account at {organization} as {role}. Sign in with this email "
+            "address and the temporary password your administrator gives you; you'll choose your "
+            "own password straight away: {link}",
+        ),
+        "fr": (
+            "Votre compte {organization} sur JusticeOS est prêt",
+            "{inviter} a créé votre compte chez {organization} en tant que {role}. Connectez-vous "
+            "avec cette adresse e-mail et le mot de passe temporaire remis par votre "
+            "administrateur ; vous choisirez aussitôt votre propre mot de passe : {link}",
+        ),
+        "es": (
+            "Su cuenta de {organization} en JusticeOS está lista",
+            "{inviter} creó su cuenta en {organization} como {role}. Inicie sesión con este correo "
+            "y la contraseña temporal que le dé su administrador; elegirá su propia contraseña "
+            "enseguida: {link}",
+        ),
+    },
+    "organization.invitation": {
+        "en": (
+            "{inviter} invited you to join {organization} on JusticeOS",
+            "{inviter} invited you to join {organization} as {role}. Accept the invitation "
+            "here (the link expires in 7 days): {link}",
+        ),
+        "fr": (
+            "{inviter} vous invite à rejoindre {organization} sur JusticeOS",
+            "{inviter} vous invite à rejoindre {organization} en tant que {role}. Acceptez "
+            "l’invitation ici (le lien expire dans 7 jours) : {link}",
+        ),
+        "es": (
+            "{inviter} le invitó a unirse a {organization} en JusticeOS",
+            "{inviter} le invitó a unirse a {organization} como {role}. Acepte la invitación "
+            "aquí (el enlace caduca en 7 días): {link}",
         ),
     },
     "invoice.issued": {
@@ -214,6 +257,57 @@ EMAILS: dict[str, dict[str, tuple[str, str]]] = {
             "despacho, desconéctelo desde su portal.",
         ),
     },
+    "contract.sent": {
+        "en": (
+            "{firm} sent you a contract to sign: {title}",
+            '{firm} sent you "{title}" to review and sign electronically. Sign in to your '
+            "JusticeOS client portal to read it, then sign or decline.",
+        ),
+        "fr": (
+            "{firm} vous a envoyé un contrat à signer : {title}",
+            "{firm} vous a envoyé « {title} » à relire et à signer électroniquement. Connectez-"
+            "vous à votre portail client JusticeOS pour le lire, puis le signer ou le refuser.",
+        ),
+        "es": (
+            "{firm} le envió un contrato para firmar: {title}",
+            "{firm} le envió «{title}» para revisar y firmar electrónicamente. Inicie sesión en "
+            "su portal de clientes de JusticeOS para leerlo y luego firmarlo o rechazarlo.",
+        ),
+    },
+    "contract.completed": {
+        "en": (
+            "Signed by everyone: {title}",
+            '"{title}" has been signed by everyone. The signed PDF, with its signature '
+            "certificate, is available in JusticeOS.",
+        ),
+        "fr": (
+            "Signé par tous : {title}",
+            "« {title} » a été signé par toutes les parties. Le PDF signé, avec son certificat "
+            "de signature, est disponible dans JusticeOS.",
+        ),
+        "es": (
+            "Firmado por todos: {title}",
+            "«{title}» fue firmado por todas las partes. El PDF firmado, con su certificado de "
+            "firma, está disponible en JusticeOS.",
+        ),
+    },
+    "contract.declined": {
+        "en": (
+            "{name} declined {title}",
+            '{name} declined to sign "{title}". Open the contract in JusticeOS to see their '
+            "reason and prepare a new version if needed.",
+        ),
+        "fr": (
+            "{name} a refusé {title}",
+            "{name} a refusé de signer « {title} ». Ouvrez le contrat dans JusticeOS pour voir "
+            "le motif et préparer une nouvelle version si besoin.",
+        ),
+        "es": (
+            "{name} rechazó {title}",
+            "{name} rechazó firmar «{title}». Abra el contrato en JusticeOS para ver el motivo y "
+            "preparar una nueva versión si es necesario.",
+        ),
+    },
     "deadline.reminder": {
         "en": (
             "Deadline reminder: {title}",
@@ -269,6 +363,16 @@ _MONTHS = {
         "octubre", "noviembre", "diciembre",
     ),
 }  # fmt: skip
+
+
+def frontend_link(path: str, **query: str) -> str:
+    """Absolute link into the web app for emails, e.g. frontend_link("/join", token=...)."""
+    from urllib.parse import urlencode
+
+    from django.conf import settings
+
+    base = getattr(settings, "FRONTEND_BASE_URL", "http://localhost:3000").rstrip("/")
+    return f"{base}{path}" + (f"?{urlencode(query)}" if query else "")
 
 
 def normalize_language(code: str | None) -> str:

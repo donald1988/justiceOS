@@ -25,10 +25,16 @@ class AuditEventListView(APIView):
             membership=membership, permission_code="audit.view"
         ):
             return Response({"detail": "Audit access denied."}, status=status.HTTP_403_FORBIDDEN)
-        events = AuditEvent.objects.filter(organization_id=scope.organization_id).order_by(
-            "-timestamp"
+        events = (
+            AuditEvent.objects.filter(organization_id=scope.organization_id)
+            .select_related("actor")
+            .order_by("-timestamp")
         )
         action = request.query_params.get("action")
         if action:
             events = events.filter(action=action)
+        if prefix := request.query_params.get("area"):
+            events = events.filter(action__startswith=f"{prefix}.")
+        if actor := request.query_params.get("actor"):
+            events = events.filter(actor_id=actor)
         return Response(AuditEventSerializer(events[:100], many=True).data)

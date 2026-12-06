@@ -30,8 +30,9 @@ class OrganizationSerializer(serializers.ModelSerializer):
             "default_language",
             "working_languages",
             "currency_code",
+            "require_mfa",
         )
-        read_only_fields = ("id", "slug")
+        read_only_fields = ("id", "slug", "require_mfa")
 
     def get_working_languages(self, organization: Organization) -> list[str]:
         return default_first(organization.working_languages.all(), organization.default_language_id)
@@ -69,10 +70,33 @@ class MembershipSerializer(serializers.ModelSerializer):
     organization = OrganizationSerializer(read_only=True)
     role_key = serializers.CharField(source="role.key", read_only=True)
     role_name = serializers.CharField(source="role.name", read_only=True)
+    mfa_required = serializers.SerializerMethodField()
+    permissions = serializers.SerializerMethodField()
 
     class Meta:
         model = OrganizationMembership
-        fields = ("id", "organization", "role_key", "role_name", "is_active")
+        fields = (
+            "id",
+            "organization",
+            "role_key",
+            "role_name",
+            "is_active",
+            "mfa_required",
+            "permissions",
+        )
+
+    def get_permissions(self, membership: OrganizationMembership) -> list[str]:
+        """Effective permission codes (role + per-member overrides): drives which sections of
+        the workspace this person sees."""
+        from .firm_admin import permission_codes_of
+
+        return sorted(permission_codes_of(membership))
+
+    def get_mfa_required(self, membership: OrganizationMembership) -> bool:
+        """True when the firm requires two-factor authentication and this member has none yet."""
+        from .firm_admin import user_has_mfa
+
+        return membership.organization.require_mfa and not user_has_mfa(membership.user)
 
 
 class InvitationCreateSerializer(serializers.Serializer):

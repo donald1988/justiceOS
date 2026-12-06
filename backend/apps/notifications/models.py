@@ -25,6 +25,11 @@ class Notification(models.Model):
         CREDENTIAL_REVIEWED = "CREDENTIAL_REVIEWED", "Credential reviewed"
         DEADLINE_REMINDER = "DEADLINE_REMINDER", "Deadline reminder"
         CLIENT_ACCOUNT_CONNECTED = "CLIENT_ACCOUNT_CONNECTED", "Client account connected"
+        CONTRACT_SENT = "CONTRACT_SENT", "Contract sent for signature"
+        CONTRACT_SIGNED = "CONTRACT_SIGNED", "Contract signed by a party"
+        CONTRACT_COMPLETED = "CONTRACT_COMPLETED", "Contract signed by everyone"
+        CONTRACT_DECLINED = "CONTRACT_DECLINED", "Contract declined"
+        CONTRACT_VOIDED = "CONTRACT_VOIDED", "Contract withdrawn"
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     recipient = models.ForeignKey(

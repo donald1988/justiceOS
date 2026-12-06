@@ -10,6 +10,34 @@ from apps.organizations.models import Organization, OrganizationMembership
 from apps.professionals.models import PracticeArea
 
 
+class FirmPracticeArea(models.Model):
+    """A practice area a firm adds for its own matters (e.g. "Maritime law"). Kept apart from
+    the shared PracticeArea list on purpose: the public directory, matching and intake read only
+    the shared list, so a firm's private labels never appear there."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    organization = models.ForeignKey(
+        Organization, on_delete=models.CASCADE, related_name="firm_practice_areas"
+    )
+    name = models.CharField(max_length=64)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="+"
+    )
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    objects = TenantQuerySet.as_manager()
+
+    class Meta:
+        ordering = ["name"]
+        constraints = [
+            models.UniqueConstraint(fields=["organization", "name"], name="unique_firm_area_name")
+        ]
+
+    def __str__(self) -> str:
+        return self.name
+
+
 class Matter(models.Model):
     class Status(models.TextChoices):
         OPEN = "OPEN", "Open"
@@ -31,6 +59,9 @@ class Matter(models.Model):
     matter_type = models.CharField(max_length=64, blank=True)
     practice_area = models.ForeignKey(
         PracticeArea, on_delete=models.PROTECT, related_name="matters", null=True, blank=True
+    )
+    firm_practice_area = models.ForeignKey(
+        FirmPracticeArea, on_delete=models.SET_NULL, related_name="matters", null=True, blank=True
     )
     court = models.CharField(max_length=128, blank=True)
     judge = models.CharField(max_length=128, blank=True)

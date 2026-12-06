@@ -7,6 +7,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import {
   CalendarDays,
   CircleHelp,
+  FileSignature,
   FileText,
   FolderKanban,
   LayoutDashboard,
@@ -14,6 +15,7 @@ import {
   LogOut,
   Receipt,
   Settings,
+  ShieldCheck,
   UsersRound,
 } from "lucide-react";
 
@@ -23,16 +25,26 @@ import { useMemberships, useSession } from "@/lib/session";
 import { useProfileLanguageSync } from "@/lib/reference";
 import { LanguageSwitcher } from "@/components/region-fields";
 import NotificationBell from "@/components/notification-bell";
+import VerifyEmailBanner from "@/components/verify-email-banner";
 import { useI18n, type MessageKey } from "@/lib/i18n";
 
-const navigation: { label: MessageKey; href: string; icon: typeof LayoutDashboard }[] = [
+// `anyOf`: the section shows only to members holding one of these permissions (their role's
+// "views"). The API enforces the same permissions; hiding just keeps the workspace uncluttered.
+const navigation: { label: MessageKey; href: string; icon: typeof LayoutDashboard; anyOf?: string[] }[] = [
   { label: "nav.overview", href: "/dashboard", icon: LayoutDashboard },
   { label: "nav.tasks", href: "/tasks", icon: ListChecks },
   { label: "nav.schedule", href: "/schedule", icon: CalendarDays },
   { label: "nav.matters", href: "/matters", icon: FolderKanban },
-  { label: "nav.clients", href: "/clients", icon: UsersRound },
+  { label: "nav.clients", href: "/clients", icon: UsersRound, anyOf: ["client.view"] },
   { label: "nav.documents", href: "/documents", icon: FileText },
-  { label: "nav.billing", href: "/billing", icon: Receipt },
+  { label: "nav.contracts", href: "/contracts", icon: FileSignature, anyOf: ["contract.manage"] },
+  { label: "nav.billing", href: "/billing", icon: Receipt, anyOf: ["billing.invoice_view", "billing.invoice_manage"] },
+  {
+    label: "nav.admin",
+    href: "/admin",
+    icon: ShieldCheck,
+    anyOf: ["user.invite", "user.role_assign", "organization.security_manage", "audit.view"],
+  },
 ];
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
@@ -63,11 +75,20 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       router.replace("/onboarding");
       return;
     }
+    if (sessionQuery.data?.user.must_change_password) {
+      router.replace("/account/password");
+      return;
+    }
+    if (membershipsQuery.data[0].mfa_required) {
+      // The firm requires two-factor authentication and this member hasn't set it up.
+      router.replace("/account/security");
+      return;
+    }
     if (!activatedRef.current) {
       activatedRef.current = true;
       activateOrganization.mutate(membershipsQuery.data[0].organization.id);
     }
-  }, [membershipsQuery.isSuccess, membershipsQuery.data, router, activateOrganization]);
+  }, [membershipsQuery.isSuccess, membershipsQuery.data, router, activateOrganization, sessionQuery.data]);
 
   if (activateOrganization.isError) {
     return (
@@ -89,6 +110,9 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   }
 
   const organization = membershipsQuery.data[0].organization;
+  // Older sessions without permission info see every section (the API still enforces access).
+  const memberPermissions = membershipsQuery.data[0].permissions;
+  const permissions = { has: (code: string) => !memberPermissions || memberPermissions.includes(code) };
   const user = sessionQuery.data?.user;
   const initials = user ? `${user.first_name?.[0] ?? ""}${user.last_name?.[0] ?? ""}`.toUpperCase() || user.email[0].toUpperCase() : "";
 
@@ -109,7 +133,9 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           </span>
         </div>
         <nav className="side-nav">
-          {navigation.map(({ label, href, icon: Icon }) => (
+          {navigation
+            .filter(({ anyOf }) => !anyOf || anyOf.some((code) => permissions.has(code)))
+            .map(({ label, href, icon: Icon }) => (
             <Link className={pathname?.startsWith(href) ? "nav-item active" : "nav-item"} href={href} key={label}>
               <Icon size={18} aria-hidden="true" />
               {t(label)}
@@ -149,7 +175,10 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
             <LanguageSwitcher persist />
           </div>
         </header>
-        <div className="content">{children}</div>
+        <div className="content">
+          <VerifyEmailBanner />
+          {children}
+        </div>
       </section>
     </main>
   );

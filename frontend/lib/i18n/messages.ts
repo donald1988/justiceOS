@@ -7,7 +7,9 @@
  * from backend reference data (professional types, practice areas), not from this file.
  */
 
+import { adminEn, adminEs, adminFr } from "./admin-messages";
 import { billingEn, billingEs, billingFr } from "./billing-messages";
+import { contractsEn, contractsEs, contractsFr } from "./contracts-messages";
 import { firmEn, firmEs, firmFr } from "./firm-messages";
 import { geoEn, geoEs, geoFr } from "./geo-messages";
 import { matchEn, matchEs, matchFr } from "./match-messages";
@@ -134,7 +136,7 @@ const coreEn = {
   "clients.failed": "Could not create client.",
 } as const;
 
-const en = { ...coreEn, ...schedulingEn, ...publicEn, ...workspaceEn, ...billingEn, ...geoEn, ...firmEn, ...matchEn } as const;
+const en = { ...coreEn, ...schedulingEn, ...publicEn, ...workspaceEn, ...billingEn, ...geoEn, ...firmEn, ...matchEn, ...contractsEn, ...adminEn } as const;
 
 export type MessageKey = keyof typeof en;
 type CoreCatalog = Record<keyof typeof coreEn, string>;
@@ -364,8 +366,8 @@ const coreEs: CoreCatalog = {
   "clients.failed": "No se pudo crear el cliente.",
 };
 
-const fr = { ...coreFr, ...schedulingFr, ...publicFr, ...workspaceFr, ...billingFr, ...geoFr, ...firmFr, ...matchFr };
-const es = { ...coreEs, ...schedulingEs, ...publicEs, ...workspaceEs, ...billingEs, ...geoEs, ...firmEs, ...matchEs };
+const fr = { ...coreFr, ...schedulingFr, ...publicFr, ...workspaceFr, ...billingFr, ...geoFr, ...firmFr, ...matchFr, ...contractsFr, ...adminFr };
+const es = { ...coreEs, ...schedulingEs, ...publicEs, ...workspaceEs, ...billingEs, ...geoEs, ...firmEs, ...matchEs, ...contractsEs, ...adminEs };
 
 export const CATALOGS: Record<"en" | "fr" | "es", Record<MessageKey, string>> = { en, fr, es };
 export type UiLanguage = "en" | "fr" | "es";

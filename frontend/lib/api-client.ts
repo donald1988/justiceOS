@@ -12,11 +12,14 @@ export function setRequestLanguage(language: string): void {
 export class ApiError extends Error {
   status: number;
   detail: unknown;
+  /** Machine-readable reason when the API gives one (e.g. "mfa_required"). */
+  code: string | undefined;
 
-  constructor(status: number, detail: unknown) {
+  constructor(status: number, detail: unknown, code?: string) {
     super(typeof detail === "string" ? detail : "Request failed");
     this.status = status;
     this.detail = detail;
+    this.code = code;
   }
 }
 
@@ -73,7 +76,11 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   const payload = contentType.includes("application/json") ? await response.json() : undefined;
 
   if (!response.ok) {
-    throw new ApiError(response.status, payload?.detail ?? payload ?? response.statusText);
+    throw new ApiError(
+      response.status,
+      payload?.detail ?? payload ?? response.statusText,
+      typeof payload?.code === "string" ? payload.code : undefined
+    );
   }
   return payload as T;
 }

@@ -106,6 +106,9 @@ def grant_portal_access(*, client: Client, user, granted_by) -> ClientPortalAcce
 
 @transaction.atomic
 def accept_client_portal_invitation(*, user, token: str) -> ClientPortalAccess:
+    from apps.accounts.services import require_verified_email
+
+    require_verified_email(user)
     invitation = (
         ClientPortalInvitation.objects.select_for_update()
         .select_related("client", "organization")

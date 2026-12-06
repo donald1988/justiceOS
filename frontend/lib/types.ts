@@ -4,6 +4,7 @@ export type User = {
   first_name: string;
   last_name: string;
   is_email_verified: boolean;
+  must_change_password?: boolean;
 };
 
 export type UserProfile = {
@@ -119,6 +120,7 @@ export type Organization = {
   default_language: string | null;
   working_languages: string[];
   currency_code: string;
+  require_mfa?: boolean;
 };
 
 export type Membership = {
@@ -127,6 +129,10 @@ export type Membership = {
   role_key: string;
   role_name: string;
   is_active: boolean;
+  /** The firm requires 2FA and this member has not set it up yet. */
+  mfa_required?: boolean;
+  /** Effective permission codes: decide which workspace sections this member sees. */
+  permissions?: string[];
 };
 
 export type ProfessionalType = {
@@ -188,6 +194,7 @@ export type Matter = {
   client: string;
   matter_type: string;
   practice_area: string | null;
+  firm_practice_area: string | null;
   court: string;
   judge: string;
   status: string;

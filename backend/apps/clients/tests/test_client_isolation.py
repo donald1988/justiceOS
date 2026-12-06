@@ -87,6 +87,12 @@ def test_client_portal_invitation_is_single_use() -> None:
         client=client_record, invited_by=owner, email="client@example.com"
     )
 
+    # Accepting is tied to the email address, so it has to be confirmed first.
+    with pytest.raises(ValidationError, match="Confirm your email"):
+        accept_client_portal_invitation(user=client_user, token=token)
+    client_user.is_email_verified = True
+    client_user.save()
+
     access = accept_client_portal_invitation(user=client_user, token=token)
 
     assert access.is_active

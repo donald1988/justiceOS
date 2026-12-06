@@ -107,7 +107,9 @@ export default function RegisterPage() {
         body: { email: values.email, password: values.password },
       });
       await queryClient.invalidateQueries({ queryKey: ["session"] });
-      router.push("/onboarding");
+      // Coming from an invitation link: go back to accept it instead of creating a firm.
+      const next = new URLSearchParams(window.location.search).get("next");
+      router.push(next && next.startsWith("/") && !next.startsWith("//") ? next : "/onboarding");
     } catch (error) {
       setFormError(error instanceof ApiError ? String(error.detail) : t("register.failed"));
     }

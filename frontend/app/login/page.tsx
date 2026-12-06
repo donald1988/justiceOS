@@ -44,18 +44,44 @@ export default function LoginPage() {
     formState: { errors, isSubmitting },
   } = useForm<LoginForm>({ resolver: zodResolver(loginSchema) });
 
+  // Second step for accounts with two-factor authentication.
+  const [mfaStep, setMfaStep] = useState(false);
+  const [mfaCode, setMfaCode] = useState("");
+
   const onSubmit = handleSubmit(async (values) => {
     setFormError(null);
     try {
-      await apiRequest("/api/v1/auth/login/", { method: "POST", body: values });
+      const body = mfaStep
+        ? { ...values, ...(/^\d{6}$/.test(mfaCode.trim()) ? { mfa_code: mfaCode.trim() } : { recovery_code: mfaCode.trim() }) }
+        : values;
+      const login = await apiRequest<{ user: { must_change_password?: boolean } }>("/api/v1/auth/login/", {
+        method: "POST",
+        body,
+      });
       await queryClient.invalidateQueries({ queryKey: ["session"] });
       // Switch the interface to the user's saved language before landing in the app.
       const session = await apiRequest<{ profile?: UserProfile }>("/api/v1/auth/session/");
       if (isUiLanguage(session.profile?.language)) setLanguage(session.profile.language);
+      const next = new URLSearchParams(window.location.search).get("next");
+      const safeNext = next && next.startsWith("/") && !next.startsWith("//") ? next : null;
+      if (login.user.must_change_password) {
+        // An administrator set a temporary password: the person chooses their own first.
+        router.push(`/account/password${safeNext ? `?next=${encodeURIComponent(safeNext)}` : ""}`);
+        return;
+      }
+      if (safeNext) {
+        router.push(safeNext);
+        return;
+      }
       // Portal-only users (client accounts) have no organization membership at all.
       const memberships = await apiRequest<Membership[]>("/api/v1/organizations/memberships/");
       router.push(memberships.length > 0 ? "/dashboard" : "/portal");
     } catch (error) {
+      if (error instanceof ApiError && error.code === "mfa_required") {
+        if (mfaStep) setFormError(t("acct.mfa.wrongCode"));
+        setMfaStep(true);
+        return;
+      }
       setFormError(error instanceof ApiError ? String(error.detail) : t("login.failed"));
     }
   });
@@ -115,6 +141,28 @@ export default function LoginPage() {
               </button>
             </div>
             {errors.password && <p className="field-error">{errors.password.message}</p>}
+            <p className="auth-forgot">
+              <Link href="/forgot-password">{t("acct.forgot.link")}</Link>
+            </p>
+
+            {mfaStep && (
+              <>
+                <label className="field-label" htmlFor="mfa-code">
+                  {t("acct.mfa.codeLabel")}
+                </label>
+                <input
+                  autoComplete="one-time-code"
+                  autoFocus
+                  className="text-input"
+                  id="mfa-code"
+                  inputMode="numeric"
+                  maxLength={32}
+                  onChange={(event) => setMfaCode(event.target.value)}
+                  value={mfaCode}
+                />
+                <p className="subtle small-note">{t("acct.mfa.codeHint")}</p>
+              </>
+            )}
 
             {formError && <p className="field-error">{formError}</p>}
 

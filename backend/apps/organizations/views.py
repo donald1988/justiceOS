@@ -100,6 +100,18 @@ class ActiveOrganizationView(APIView):
             return Response(
                 {"detail": "Organization access denied."}, status=status.HTTP_403_FORBIDDEN
             )
+        if membership.organization.require_mfa:
+            from .firm_admin import user_has_mfa
+
+            if not user_has_mfa(request.user):
+                return Response(
+                    {
+                        "code": "mfa_required",
+                        "detail": "Your firm requires two-factor authentication. Set it up to "
+                        "continue.",
+                    },
+                    status=status.HTTP_403_FORBIDDEN,
+                )
         request.session["active_organization_id"] = str(membership.organization_id)
         request.session["active_membership_id"] = str(membership.id)
         return Response(OrganizationSerializer(membership.organization).data)

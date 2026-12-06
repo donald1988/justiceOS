@@ -50,6 +50,10 @@ class Organization(models.Model):
     public_description = models.TextField(blank=True)
     website = models.URLField(blank=True)
     is_active = models.BooleanField(default=True)
+    require_mfa = models.BooleanField(
+        default=False,
+        help_text="Members must use two-factor authentication to open this workspace.",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

@@ -60,7 +60,13 @@ class TenantContextMiddleware:
                     )
                     .first()
                 )
-                if membership:
+                mfa_missing = False
+                if membership and membership.organization.require_mfa:
+                    from apps.organizations.firm_admin import user_has_mfa
+
+                    # The firm's 2FA policy applies to every request, not just at sign-in.
+                    mfa_missing = not user_has_mfa(request.user)
+                if membership and not mfa_missing:
                     request.tenant_scope = TenantScope(
                         organization_id=membership.organization_id,
                         membership_id=membership.id,

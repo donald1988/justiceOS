@@ -10,6 +10,7 @@ import { apiRequest } from "@/lib/api-client";
 import { useSession } from "@/lib/session";
 import { LanguageSwitcher } from "@/components/region-fields";
 import NotificationBell from "@/components/notification-bell";
+import VerifyEmailBanner from "@/components/verify-email-banner";
 import { useI18n } from "@/lib/i18n";
 
 export default function PortalLayout({ children }: { children: React.ReactNode }) {
@@ -51,7 +52,10 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
           </button>
         </div>
       </header>
-      <div className="content">{children}</div>
+      <div className="content">
+        <VerifyEmailBanner />
+        {children}
+      </div>
     </main>
   );
 }

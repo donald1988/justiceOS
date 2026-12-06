@@ -8,6 +8,7 @@ import { apiRequest } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n";
 import ConnectCodePanel from "@/components/connect-code-panel";
 import MyConsultations from "@/components/my-consultations";
+import PortalContracts from "@/components/portal-contracts";
 import type { PortalClient } from "@/lib/types";
 
 export default function PortalHomePage() {
@@ -35,6 +36,8 @@ export default function PortalHomePage() {
           <p className="subtle">{t("portal.lead")}</p>
         </div>
       </section>
+
+      <PortalContracts />
 
       <ConnectCodePanel />
 

@@ -20,6 +20,7 @@ from django.shortcuts import redirect
 from django.urls import include, path
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 
+from apps.contracts.urls import portal_urlpatterns as portal_contract_urls
 from config.health import liveness, readiness
 
 urlpatterns = [
@@ -40,7 +41,9 @@ urlpatterns = [
     path("api/v1/audit-events/", include("apps.audit.urls")),
     path("api/v1/ai/", include("apps.ai.urls")),
     path("api/v1/court-prep/", include("apps.court_prep.urls")),
+    path("api/v1/client-portal/contracts/", include(portal_contract_urls)),
     path("api/v1/client-portal/", include("apps.portal.urls")),
+    path("api/v1/contracts/", include("apps.contracts.urls")),
     path("api/v1/billing/", include("apps.billing.urls")),
     path("api/v1/attention/", include("apps.attention.urls")),
     path("api/v1/notifications/", include("apps.notifications.urls")),

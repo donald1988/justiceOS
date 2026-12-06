@@ -46,6 +46,7 @@ INSTALLED_APPS = [
     "apps.attention.apps.AttentionConfig",
     "apps.scheduling.apps.SchedulingConfig",
     "apps.notifications.apps.NotificationsConfig",
+    "apps.contracts.apps.ContractsConfig",
 ]
 
 MIDDLEWARE = [
@@ -215,3 +216,6 @@ LOGGING = build_logging(debug=DEBUG)
 INTAKE_REQUIRE_REVIEWED_TEMPLATES = (
     os.getenv("INTAKE_REQUIRE_REVIEWED_TEMPLATES", "false") == "true"
 )
+
+# Public address of the web app, used to build links in emails (set-password, invitations...).
+FRONTEND_BASE_URL = os.getenv("FRONTEND_BASE_URL", "http://localhost:3000").rstrip("/")

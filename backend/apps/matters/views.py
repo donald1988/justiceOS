@@ -5,12 +5,13 @@ from rest_framework import permissions, status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.audit.services import record_audit_event
 from apps.clients.models import Client
 from apps.organizations.models import OrganizationMembership
 from apps.organizations.policies import has_permission
 from apps.professionals.models import PracticeArea
 
-from .models import EmergencyAccessRequest, MatterAssignment
+from .models import EmergencyAccessRequest, FirmPracticeArea, MatterAssignment
 from .selectors import for_organization, get_accessible_matter, visible_matters
 from .serializers import (
     EmergencyAccessDecisionSerializer,
@@ -18,6 +19,7 @@ from .serializers import (
     EmergencyAccessRequestSerializer,
     EthicalWallCreateSerializer,
     EthicalWallReadSerializer,
+    FirmPracticeAreaSerializer,
     MatterAssignmentSerializer,
     MatterCreateSerializer,
     MatterMessageCreateSerializer,
@@ -102,6 +104,32 @@ class MatterListCreateView(APIView):
         practice_area = (
             PracticeArea.objects.filter(id=practice_area_id).first() if practice_area_id else None
         )
+        if practice_area_id and practice_area is None:
+            return Response(
+                {"detail": "Unknown practice area."}, status=status.HTTP_400_BAD_REQUEST
+            )
+        firm_area_id = data.pop("firm_practice_area_id", None)
+        firm_area = (
+            FirmPracticeArea.objects.for_organization(membership.organization_id)
+            .filter(id=firm_area_id, is_active=True)
+            .first()
+            if firm_area_id
+            else None
+        )
+        if firm_area_id and firm_area is None:
+            return Response(
+                {"detail": "Unknown practice area."}, status=status.HTTP_400_BAD_REQUEST
+            )
+        if practice_area is not None and firm_area is not None:
+            return Response(
+                {"detail": "Choose one practice area."}, status=status.HTTP_400_BAD_REQUEST
+            )
+        chosen = (
+            practice_area.display_name if practice_area else (firm_area.name if firm_area else "")
+        )
+        if chosen and not data.get("matter_type"):
+            # Kept in step for anything that still reads the free-text type.
+            data["matter_type"] = chosen[:64]
         try:
             matter = create_matter(
                 organization=membership.organization,
@@ -111,6 +139,9 @@ class MatterListCreateView(APIView):
                 practice_area=practice_area,
                 **data,
             )
+            if firm_area is not None:
+                matter.firm_practice_area = firm_area
+                matter.save(update_fields=["firm_practice_area"])
         except ValidationError as error:
             return Response({"detail": str(error)}, status=status.HTTP_400_BAD_REQUEST)
         return Response(MatterSerializer(matter).data, status=status.HTTP_201_CREATED)
@@ -337,3 +368,65 @@ class MatterMessageListView(APIView):
             body=serializer.validated_data["body"],
         )
         return Response(MatterMessageSerializer(message).data, status=status.HTTP_201_CREATED)
+
+
+class FirmPracticeAreaListView(APIView):
+    """GET: the firm's own practice areas. POST {name}: add one (or return the existing one with
+    the same name). Areas already in the shared list can't be duplicated here."""
+
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+        membership = _active_membership(request)
+        if membership is None:
+            return Response(
+                {"detail": "No active organization."}, status=status.HTTP_400_BAD_REQUEST
+            )
+        areas = FirmPracticeArea.objects.for_organization(membership.organization_id).filter(
+            is_active=True
+        )
+        return Response(FirmPracticeAreaSerializer(areas, many=True).data)
+
+    def post(self, request):
+        membership = _active_membership(request)
+        if membership is None:
+            return Response(
+                {"detail": "No active organization."}, status=status.HTTP_400_BAD_REQUEST
+            )
+        if not has_permission(membership=membership, permission_code="matter.create"):
+            return Response({"detail": "Matter access denied."}, status=status.HTTP_403_FORBIDDEN)
+        serializer = FirmPracticeAreaSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        name = " ".join(serializer.validated_data["name"].split())
+        folded = name.casefold()
+        shared = PracticeArea.objects.filter(is_active=True).only("display_name")
+        if any(area.display_name.casefold() == folded for area in shared):
+            return Response(
+                {"detail": "This area is already in the list."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        existing = next(
+            (
+                area
+                for area in FirmPracticeArea.objects.for_organization(membership.organization_id)
+                if area.name.casefold() == folded
+            ),
+            None,
+        )
+        if existing is not None:
+            if not existing.is_active:
+                existing.is_active = True
+                existing.save(update_fields=["is_active"])
+            return Response(FirmPracticeAreaSerializer(existing).data)
+        area = FirmPracticeArea.objects.create(
+            organization=membership.organization, name=name, created_by=request.user
+        )
+        record_audit_event(
+            action="matter.firm_practice_area_created",
+            resource_type="firm_practice_area",
+            resource_id=area.id,
+            organization_id=membership.organization_id,
+            actor_id=request.user.id,
+            metadata={"name": name},
+        )
+        return Response(FirmPracticeAreaSerializer(area).data, status=status.HTTP_201_CREATED)

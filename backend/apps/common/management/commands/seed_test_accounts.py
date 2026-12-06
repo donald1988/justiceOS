@@ -1,0 +1,164 @@
+"""Ready-to-use test logins: 3 firms, each with a firm admin, a lawyer and a connected client.
+
+    python manage.py seed_test_accounts [--password "..."]
+
+Safe to re-run: accounts are found by email, passwords are reset to the given one, nothing is
+duplicated. All emails are confirmed and no password change is required. For development and
+demos only; never run it against production.
+"""
+
+from django.conf import settings
+from django.contrib.auth import get_user_model
+from django.core.management.base import BaseCommand, CommandError
+from django.db import transaction
+
+from apps.accounts.models import UserProfile
+from apps.clients.models import Client, ClientPortalAccess
+from apps.clients.services import create_client, grant_portal_access
+from apps.jurisdictions.models import Country, Language
+from apps.matters.models import Matter, MatterParticipant
+from apps.matters.services import create_matter
+from apps.organizations.models import Organization, OrganizationMembership, Role
+from apps.organizations.services import create_organization
+
+DEFAULT_PASSWORD = "JusticeTest2026!"  # noqa: S105 - documented development-only credential
+DOMAIN = "justiceos.test"
+
+FIRMS = [
+    {
+        "key": "atlas",
+        "name": "Atlas Legal Group",
+        "country": "US",
+        "language": "en",
+        "timezone": "America/Chicago",
+        "admin": ("Avery", "Atlas"),
+        "lawyer": ("Logan", "Reyes"),
+        "client": ("Casey", "Morgan"),
+        "matter": "Commercial lease dispute",
+    },
+    {
+        "key": "lumiere",
+        "name": "Lumière Avocats",
+        "country": "FR",
+        "language": "fr",
+        "timezone": "Europe/Paris",
+        "admin": ("Amélie", "Lumière"),
+        "lawyer": ("Louis", "Martin"),
+        "client": ("Claire", "Dubois"),
+        "matter": "Divorce par consentement mutuel",
+    },
+    {
+        "key": "mbeki",
+        "name": "Mbeki & Associés",
+        "country": "CM",
+        "language": "fr",
+        "timezone": "Africa/Douala",
+        "admin": ("Aïcha", "Mbeki"),
+        "lawyer": ("Léon", "Nkoulou"),
+        "client": ("Chantal", "Ewane"),
+        "matter": "Constitution d'une SARL (OHADA)",
+    },
+]
+
+
+class Command(BaseCommand):
+    help = "Create (or reset) 3 firms with a firm admin, a lawyer and a connected client each."
+
+    def add_arguments(self, parser):
+        parser.add_argument("--password", default=DEFAULT_PASSWORD)
+
+    def handle(self, *args, **options):
+        if not settings.DEBUG and not getattr(settings, "ALLOW_TEST_SEED", False):
+            raise CommandError("Refusing to create test accounts when DEBUG is off.")
+        password = options["password"]
+        rows = []
+        with transaction.atomic():
+            for firm in FIRMS:
+                rows.extend(self._seed_firm(firm, password))
+        self.stdout.write(self.style.SUCCESS(f"Test accounts ready (password: {password})"))
+        for role, firm_name, email in rows:
+            self.stdout.write(f"  {role:<11} {firm_name:<22} {email}")
+
+    def _user(self, email, first, last, password, firm):
+        user, _created = get_user_model().objects.get_or_create(
+            email=email, defaults={"first_name": first, "last_name": last}
+        )
+        user.first_name, user.last_name = first, last
+        user.is_active = True
+        user.is_email_verified = True
+        user.must_change_password = False
+        user.set_password(password)
+        user.save()
+        profile, _ = UserProfile.objects.get_or_create(user=user)
+        profile.display_name = f"{first} {last}"
+        profile.country = Country.objects.filter(code=firm["country"]).first()
+        profile.language = Language.objects.filter(code=firm["language"]).first()
+        profile.timezone = firm["timezone"]
+        profile.save()
+        return user
+
+    def _seed_firm(self, firm, password):
+        key = firm["key"]
+        admin = self._user(f"admin.{key}@{DOMAIN}", *firm["admin"], password, firm)
+        lawyer = self._user(f"lawyer.{key}@{DOMAIN}", *firm["lawyer"], password, firm)
+        client_user = self._user(f"client.{key}@{DOMAIN}", *firm["client"], password, firm)
+
+        owner_membership = (
+            OrganizationMembership.objects.filter(user=admin, organization__name=firm["name"])
+            .select_related("organization")
+            .first()
+        )
+        if owner_membership is None:
+            result = create_organization(
+                owner=admin,
+                name=firm["name"],
+                timezone=firm["timezone"],
+                organization_type=Organization.OrganizationType.LAW_FIRM,
+                country=firm["country"],
+                default_language=firm["language"],
+            )
+            organization, owner_membership = result.organization, result.membership
+        else:
+            organization = owner_membership.organization
+
+        attorney_role = Role.objects.get(organization=organization, key="attorney")
+        lawyer_membership, _ = OrganizationMembership.objects.update_or_create(
+            organization=organization,
+            user=lawyer,
+            defaults={"role": attorney_role, "is_active": True, "deactivated_at": None},
+        )
+
+        client = Client.objects.filter(
+            organization=organization, primary_email=client_user.email
+        ).first() or create_client(
+            organization=organization,
+            created_by=admin,
+            display_name=f"{client_user.first_name} {client_user.last_name}",
+            primary_email=client_user.email,
+            country=firm["country"],
+            preferred_language=firm["language"],
+        )
+        if not ClientPortalAccess.objects.filter(
+            client=client, user=client_user, is_active=True
+        ).exists():
+            grant_portal_access(client=client, user=client_user, granted_by=admin)
+
+        matter = Matter.objects.filter(organization=organization, title=firm["matter"]).first()
+        if matter is None:
+            matter = create_matter(
+                organization=organization,
+                created_by=admin,
+                client=client,
+                lead_lawyer=lawyer_membership,
+                title=firm["matter"],
+            )
+        MatterParticipant.objects.update_or_create(
+            matter=matter,
+            client=client,
+            defaults={"role": MatterParticipant.Role.PRIMARY_CLIENT, "is_portal_visible": True},
+        )
+        return [
+            ("Firm admin", firm["name"], admin.email),
+            ("Lawyer", firm["name"], lawyer.email),
+            ("Client", firm["name"], client_user.email),
+        ]

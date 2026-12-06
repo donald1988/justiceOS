@@ -73,8 +73,14 @@ def test_invitation_requires_matching_email_and_is_single_use() -> None:
         role=result.membership.role,
     )
 
+    other_user.is_email_verified = True
+    other_user.save()
     with pytest.raises(ValidationError):
         accept_invitation(user=other_user, token=token)
+    with pytest.raises(ValidationError, match="Confirm your email"):
+        accept_invitation(user=invitee, token=token)
+    invitee.is_email_verified = True
+    invitee.save()
 
     membership = accept_invitation(user=invitee, token=token)
 

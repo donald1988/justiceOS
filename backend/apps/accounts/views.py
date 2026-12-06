@@ -3,7 +3,7 @@ from django.core.exceptions import ValidationError
 from django.middleware.csrf import get_token
 from rest_framework import permissions, status
 from rest_framework.response import Response
-from rest_framework.throttling import AnonRateThrottle
+from rest_framework.throttling import AnonRateThrottle, UserRateThrottle
 from rest_framework.views import APIView
 
 from .serializers import (
@@ -139,7 +139,8 @@ class LoginView(APIView):
                     reason="invalid_mfa",
                 )
                 return Response(
-                    {"detail": "A valid MFA code is required."}, status=status.HTTP_401_UNAUTHORIZED
+                    {"detail": "A valid MFA code is required.", "code": "mfa_required"},
+                    status=status.HTTP_401_UNAUTHORIZED,
                 )
         authenticate_session(request=request, user=user)
         record_login_attempt(request=request, email=user.email, user=user, succeeded=True)
@@ -219,3 +220,47 @@ class MFAConfirmationView(APIView):
         except ValidationError as error:
             return Response({"detail": error.messages}, status=status.HTTP_400_BAD_REQUEST)
         return Response({"recovery_codes": recovery_codes})
+
+
+class PasswordChangeView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+    throttle_classes = [AuthenticationThrottle]
+
+    def post(self, request):
+        from .services import change_password
+
+        try:
+            user = change_password(
+                request=request,
+                current_password=str(request.data.get("current_password", "")),
+                new_password=str(request.data.get("new_password", "")),
+            )
+        except ValidationError as error:
+            return Response(
+                {"detail": " ".join(error.messages)}, status=status.HTTP_400_BAD_REQUEST
+            )
+        return Response({"user": UserSerializer(user).data})
+
+
+class ResendVerificationThrottle(UserRateThrottle):
+    scope = "email_verification_resend"
+    rate = "5/hour"
+
+
+class EmailVerificationResendView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+    throttle_classes = [ResendVerificationThrottle]
+
+    def post(self, request):
+        from .services import resend_email_verification
+
+        token = resend_email_verification(user=request.user)
+        response = {
+            "detail": "A new confirmation link was sent."
+            if token
+            else "Your email address is already confirmed.",
+            "is_email_verified": request.user.is_email_verified,
+        }
+        if settings.DEBUG and token:
+            response["verification_token"] = token
+        return Response(response)

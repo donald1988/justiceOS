@@ -13,7 +13,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from apps.audit.services import record_audit_event
-from apps.common.emails import send_email
+from apps.common.emails import frontend_link, send_email
 from apps.common.services import record_outbox_event
 from apps.jurisdictions.services import (
     build_locale,
@@ -141,7 +141,12 @@ def register_user(
     )
     language_code = language_row.code
     transaction.on_commit(
-        lambda: send_email(key="account.verify", user=user, language=language_code, token=raw_token)
+        lambda: send_email(
+            key="account.verify",
+            user=user,
+            language=language_code,
+            link=frontend_link("/verify-email", token=raw_token),
+        )
     )
     return user, raw_token
 
@@ -265,7 +270,11 @@ def create_password_reset(*, email: str) -> str | None:
         resource_id=user.id,
         actor_id=user.id,
     )
-    send_email(key="account.password_reset", user=user, token=raw_token)
+    send_email(
+        key="account.password_reset",
+        user=user,
+        link=frontend_link("/set-password", token=raw_token),
+    )
     return raw_token
 
 
@@ -390,3 +399,67 @@ def use_recovery_code(*, user: User, code: str) -> bool:
             )
             return True
     return False
+
+
+@transaction.atomic
+def change_password(*, request, current_password: str, new_password: str) -> User:
+    """The signed-in user replaces their password (required after an admin-set temporary one).
+    Other sessions are ended; this one stays signed in."""
+    from django.contrib.auth import update_session_auth_hash
+
+    user = request.user
+    if not user.check_password(current_password):
+        raise ValidationError("Your current password is not correct.")
+    if current_password == new_password:
+        raise ValidationError("Choose a password different from the current one.")
+    validate_password(new_password, user=user)
+    user.set_password(new_password)
+    user.must_change_password = False
+    user.save(update_fields=["password", "must_change_password", "updated_at"])
+    old_key = request.session.session_key
+    update_session_auth_hash(request, user)
+    new_key = request.session.session_key
+    UserSession.objects.filter(session_key=old_key).update(session_key=new_key)
+    UserSession.objects.filter(user=user, revoked_at__isnull=True).exclude(
+        session_key=new_key
+    ).update(revoked_at=timezone.now())
+    record_audit_event(
+        action="user.password_changed", resource_type="user", resource_id=user.id, actor_id=user.id
+    )
+    return user
+
+
+def resend_email_verification(*, user: User) -> str | None:
+    """New 24-hour link for a signed-in, unverified user; earlier links stop working.
+    Returns the raw token (None when already verified)."""
+    if user.is_email_verified:
+        return None
+    EmailVerificationToken.objects.filter(user=user, used_at__isnull=True).update(
+        expires_at=timezone.now()
+    )
+    raw_token = secrets.token_urlsafe(32)
+    EmailVerificationToken.objects.create(
+        user=user,
+        token_hash=_hash_token(raw_token),
+        expires_at=timezone.now() + timedelta(hours=24),
+    )
+    record_audit_event(
+        action="user.email_verification_resent",
+        resource_type="user",
+        resource_id=user.id,
+        actor_id=user.id,
+    )
+    send_email(
+        key="account.verify",
+        user=user,
+        link=frontend_link("/verify-email", token=raw_token),
+    )
+    return raw_token
+
+
+def require_verified_email(user) -> None:
+    """Joining a firm or a client file is tied to an email address, so it must be proven."""
+    if not user.is_email_verified:
+        raise ValidationError(
+            "Confirm your email address first: open the link we sent you, or ask for a new one."
+        )
