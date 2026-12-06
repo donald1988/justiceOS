@@ -160,6 +160,7 @@ class LegalProfessionalSerializer(serializers.ModelSerializer):
     professional_type = ProfessionalTypeSerializer(read_only=True)
     practice_areas = ProfessionalPracticeAreaSerializer(many=True, read_only=True)
     city = serializers.SerializerMethodField()
+    offices = serializers.PrimaryKeyRelatedField(many=True, read_only=True)
     credentials = ProfessionalCredentialSerializer(many=True, read_only=True)
     preference = ProfessionalPreferenceSerializer(read_only=True)
     default_jurisdiction = JurisdictionSerializer(read_only=True)
@@ -181,6 +182,7 @@ class LegalProfessionalSerializer(serializers.ModelSerializer):
             "is_public_listed",
             "public_location",
             "city",
+            "offices",
             "practice_areas",
             "credentials",
             "preference",
@@ -234,6 +236,7 @@ class ProfessionalProfileUpdateSerializer(serializers.Serializer):
     is_public_listed = serializers.BooleanField(required=False)
     default_jurisdiction_id = serializers.UUIDField(required=False, allow_null=True)
     city_id = serializers.UUIDField(required=False, allow_null=True)
+    office_ids = serializers.ListField(child=serializers.UUIDField(), required=False, max_length=50)
     preferred_language = serializers.CharField(max_length=8, required=False)
     spoken_languages = serializers.ListField(
         child=serializers.CharField(max_length=8), required=False, max_length=20
@@ -261,6 +264,10 @@ class PublicProfessionalSerializer(serializers.ModelSerializer):
     verified_credentials = serializers.SerializerMethodField()
     accepts_online_booking = serializers.SerializerMethodField()
     city = serializers.SerializerMethodField()
+    offices = serializers.SerializerMethodField()
+    service_areas = serializers.SerializerMethodField()
+    is_local = serializers.SerializerMethodField()
+    offers_virtual = serializers.SerializerMethodField()
 
     class Meta:
         model = LegalProfessional
@@ -281,6 +288,10 @@ class PublicProfessionalSerializer(serializers.ModelSerializer):
             "public_location",
             "practice_areas",
             "city",
+            "offices",
+            "service_areas",
+            "is_local",
+            "offers_virtual",
             "is_verified",
             "verified_credentials",
             "accepts_online_booking",
@@ -309,6 +320,25 @@ class PublicProfessionalSerializer(serializers.ModelSerializer):
             }
             for credential in self._verified(profile)
         ]
+
+    def get_offices(self, profile: LegalProfessional) -> list[dict]:
+        offices = getattr(profile, "public_offices", None)
+        if offices is None:
+            offices = [office for office in profile.offices.all() if office.is_public]
+        return PublicOfficeSerializer(offices, many=True, context=self.context).data
+
+    def get_service_areas(self, profile: LegalProfessional) -> list[dict]:
+        return ServiceAreaSerializer(
+            profile.service_areas.all(), many=True, context=self.context
+        ).data
+
+    def get_is_local(self, profile: LegalProfessional) -> bool:
+        return bool(getattr(profile, "is_local", True))
+
+    def get_offers_virtual(self, profile: LegalProfessional) -> bool:
+        return bool(getattr(profile, "offers_virtual_booking", False)) or bool(
+            getattr(profile, "has_remote_area", False)
+        )
 
     def get_accepts_online_booking(self, profile: LegalProfessional) -> bool:
         return bool(getattr(profile, "accepts_online_booking", False))
@@ -402,3 +432,112 @@ class DirectoryInquirySerializer(serializers.ModelSerializer):
 
 class DirectoryInquiryDeclineSerializer(serializers.Serializer):
     reason = serializers.CharField(max_length=500, required=False, allow_blank=True, default="")
+
+
+# --- offices, service areas, firms ------------------------------------------------------------
+
+
+class PublicOfficeSerializer(serializers.Serializer):
+    id = serializers.UUIDField()
+    name = serializers.CharField()
+    city = serializers.SerializerMethodField()
+    address = serializers.CharField()
+    postal_code = serializers.CharField()
+    phone = serializers.CharField()
+    is_primary = serializers.BooleanField()
+    offers_in_person = serializers.BooleanField()
+
+    def get_city(self, office) -> dict | None:
+        return _city_payload(office.city, self.context.get("language", "en"))
+
+
+class OfficeSerializer(PublicOfficeSerializer):
+    is_public = serializers.BooleanField()
+
+
+class OfficeWriteSerializer(serializers.Serializer):
+    name = serializers.CharField(max_length=128, required=False, allow_blank=True)
+    city_id = serializers.UUIDField(required=False)
+    address = serializers.CharField(max_length=255, required=False, allow_blank=True)
+    postal_code = serializers.CharField(max_length=16, required=False, allow_blank=True)
+    phone = serializers.CharField(max_length=32, required=False, allow_blank=True)
+    is_primary = serializers.BooleanField(required=False)
+    offers_in_person = serializers.BooleanField(required=False)
+    is_public = serializers.BooleanField(required=False)
+
+
+class ServiceAreaSerializer(serializers.Serializer):
+    id = serializers.UUIDField()
+    country = serializers.CharField(source="country_id")
+    division = serializers.SerializerMethodField()
+    city = serializers.SerializerMethodField()
+    remote = serializers.BooleanField()
+
+    def get_division(self, area) -> dict | None:
+        if area.division is None:
+            return None
+        from apps.jurisdictions.geography import localized
+
+        return {
+            "id": str(area.division_id),
+            "code": area.division.code,
+            "level": area.division.level,
+            "name": localized(area.division, self.context.get("language", "en")),
+        }
+
+    def get_city(self, area) -> dict | None:
+        return _city_payload(area.city, self.context.get("language", "en"))
+
+
+class ServiceAreaWriteSerializer(serializers.Serializer):
+    country = serializers.CharField(max_length=2)
+    division_id = serializers.UUIDField(required=False, allow_null=True)
+    city_id = serializers.UUIDField(required=False, allow_null=True)
+    remote = serializers.BooleanField(required=False, default=False)
+
+
+class FirmProfileSerializer(serializers.Serializer):
+    public_description = serializers.CharField(max_length=4000, required=False, allow_blank=True)
+    website = serializers.URLField(max_length=200, required=False, allow_blank=True)
+
+
+class FirmSerializer(serializers.Serializer):
+    """Public firm card. `extras` (per-firm aggregates from listed professionals only) is
+    computed by the view for the current page."""
+
+    id = serializers.UUIDField()
+    name = serializers.CharField()
+    organization_type = serializers.CharField()
+    country = serializers.CharField(source="country_id", allow_null=True)
+    public_description = serializers.CharField()
+    website = serializers.CharField()
+    offices = serializers.SerializerMethodField()
+    team_count = serializers.SerializerMethodField()
+    practice_areas = serializers.SerializerMethodField()
+    languages = serializers.SerializerMethodField()
+    verified_professionals = serializers.SerializerMethodField()
+    accepts_online_booking = serializers.SerializerMethodField()
+
+    def _extras(self, firm) -> dict:
+        return self.context.get("extras", {}).get(firm.id, {})
+
+    def get_offices(self, firm) -> list[dict]:
+        return PublicOfficeSerializer(
+            getattr(firm, "public_offices", []), many=True, context=self.context
+        ).data
+
+    def get_team_count(self, firm) -> int:
+        return getattr(firm, "team_count", None) or self._extras(firm).get("team_count", 0)
+
+    def get_practice_areas(self, firm) -> list[str]:
+        return self._extras(firm).get("practice_areas", [])
+
+    def get_languages(self, firm) -> list[str]:
+        working = [language.code for language in firm.working_languages.all()]
+        return list(dict.fromkeys(working + self._extras(firm).get("languages", [])))
+
+    def get_verified_professionals(self, firm) -> int:
+        return self._extras(firm).get("verified", 0)
+
+    def get_accepts_online_booking(self, firm) -> bool:
+        return self._extras(firm).get("bookable", False)

@@ -9,6 +9,8 @@ import { useCancelSubscription, useCreateTeamMember, useSubscribeToPlan } from "
 import { useMemberships } from "@/lib/session";
 import { useI18n } from "@/lib/i18n";
 import CredentialsManager from "@/components/credentials-manager";
+import FirmAdmin from "@/components/firm-admin";
+import ServiceAreasManager from "@/components/service-areas-manager";
 import InquiryReview from "@/components/inquiry-review";
 import ListingEditor from "@/components/listing-editor";
 import type {
@@ -188,6 +190,8 @@ export default function SettingsPage() {
       </section>
 
       {professional && <CredentialsManager />}
+      {professional && <ServiceAreasManager defaultCountry={orgCountry} />}
+      {isFirm && orgCountry && <FirmAdmin country={orgCountry} />}
 
       {allInquiries.length > 0 && (
         <section className="panel matters-panel" style={{ marginTop: 24 }}>

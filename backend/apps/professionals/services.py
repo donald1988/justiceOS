@@ -519,3 +519,133 @@ def review_credential(*, credential: ProfessionalCredential, reviewer, approve: 
         actor_id=reviewer.id,
     )
     return credential
+
+
+# --- offices, service areas, public firm profile ----------------------------------------------
+
+MAX_OFFICES = 50
+MAX_SERVICE_AREAS = 30
+
+
+@transaction.atomic
+def save_office(*, organization, actor, office=None, **fields):
+    """Create or update a firm office. Only one office is primary at a time."""
+    from .models import Office
+
+    city = fields.get("city", office.city if office else None)
+    if city is None or not city.is_active:
+        raise ValidationError("Choose a city for this office.")
+    if office is None:
+        if Office.objects.filter(organization=organization).count() >= MAX_OFFICES:
+            raise ValidationError("Office limit reached.")
+        office = Office(organization=organization)
+    for field in (
+        "name",
+        "city",
+        "address",
+        "postal_code",
+        "phone",
+        "offers_in_person",
+        "is_public",
+    ):
+        if field in fields:
+            setattr(office, field, fields[field])
+    is_first = not Office.objects.filter(organization=organization).exclude(pk=office.pk).exists()
+    office.is_primary = bool(fields.get("is_primary", office.is_primary)) or is_first
+    office.save()
+    if office.is_primary:
+        Office.objects.filter(organization=organization, is_primary=True).exclude(
+            pk=office.pk
+        ).update(is_primary=False)
+    record_audit_event(
+        action="professional.office_saved",
+        resource_type="office",
+        resource_id=office.id,
+        organization_id=organization.id,
+        actor_id=actor.id,
+    )
+    return office
+
+
+@transaction.atomic
+def delete_office(*, office, actor) -> None:
+    from .models import Office
+
+    organization_id, was_primary = office.organization_id, office.is_primary
+    record_audit_event(
+        action="professional.office_deleted",
+        resource_type="office",
+        resource_id=office.id,
+        organization_id=organization_id,
+        actor_id=actor.id,
+    )
+    office.delete()
+    if was_primary:
+        replacement = Office.objects.filter(organization_id=organization_id).first()
+        if replacement:
+            Office.objects.filter(pk=replacement.pk).update(is_primary=True)
+
+
+def set_professional_offices(*, legal_professional: LegalProfessional, office_ids: list) -> None:
+    from .models import Office
+
+    offices = list(
+        Office.objects.filter(organization_id=legal_professional.organization_id, id__in=office_ids)
+    )
+    if len(offices) != len(set(map(str, office_ids))):
+        raise ValidationError("Choose offices of your own organization.")
+    legal_professional.offices.set(offices)
+
+
+def add_service_area(*, legal_professional: LegalProfessional, actor, country, division=None,
+                     city=None, remote: bool = False):  # fmt: skip
+    """Where the professional offers services — never a statement about licensing."""
+    from apps.jurisdictions.geography import division_ancestor_ids
+
+    from .models import ServiceArea
+
+    if division is not None and division.country_id != country.code:
+        raise ValidationError("The region is not in the chosen country.")
+    if city is not None:
+        if city.country_id != country.code:
+            raise ValidationError("The city is not in the chosen country.")
+        if division is not None and division.id not in division_ancestor_ids(city.division):
+            raise ValidationError("The city is not in the chosen region.")
+    existing = legal_professional.service_areas
+    if existing.count() >= MAX_SERVICE_AREAS:
+        raise ValidationError("Service area limit reached.")
+    if existing.filter(country=country, division=division, city=city).exists():
+        raise ValidationError("This service area is already listed.")
+    area = ServiceArea.objects.create(
+        legal_professional=legal_professional,
+        country=country,
+        division=division,
+        city=city,
+        remote=remote,
+    )
+    record_audit_event(
+        action="professional.service_area_added",
+        resource_type="service_area",
+        resource_id=area.id,
+        organization_id=legal_professional.organization_id,
+        actor_id=actor.id,
+    )
+    return area
+
+
+def update_firm_public_profile(*, organization, actor, **fields):
+    changed = []
+    for field in ("public_description", "website"):
+        if field in fields:
+            setattr(organization, field, (fields[field] or "").strip())
+            changed.append(field)
+    if changed:
+        organization.save(update_fields=[*changed, "updated_at"])
+        record_audit_event(
+            action="organization.public_profile_updated",
+            resource_type="organization",
+            resource_id=organization.id,
+            organization_id=organization.id,
+            actor_id=actor.id,
+        )
+    return organization

@@ -46,6 +46,9 @@ class Organization(models.Model):
         help_text="Languages the firm serves clients in (bilingual firms, e.g. CA/CM/BE/CH).",
     )
     currency_code = models.CharField(max_length=3, default="USD", help_text="ISO 4217.")
+    # Public firm profile (shown only when the firm has at least one publicly listed lawyer).
+    public_description = models.TextField(blank=True)
+    website = models.URLField(blank=True)
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

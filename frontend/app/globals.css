@@ -446,3 +446,19 @@ select.text-input { appearance:auto; cursor:pointer; }
 .combobox-list li small { color:var(--muted); font-size:11px; }
 .combobox-list li.active, .combobox-list li:hover { background:var(--blue-pale); }
 .combobox-list .combobox-empty { color:var(--muted); cursor:default; }
+
+/* Firms, offices, service areas */
+.mode-toggle { display:inline-flex; gap:4px; margin-top:18px; padding:4px; border:1px solid var(--line); border-radius:8px; background:#fff; }
+.mode-toggle .auth-tab { min-width:110px; }
+.trust-pills { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:4px; }
+.trust-pill.serves { background:#f1ecf8; color:#5e4291; }
+.trust-pill:not(.bookable):not(.serves) { background:#eef1f0; color:#4e5c65; }
+.firm-card h3 { display:flex; align-items:center; gap:6px; }
+.firm-blurb { color:#33424c; font-size:13px; line-height:1.5; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
+.office-list { display:grid; gap:8px; margin:8px 0 0; padding:0; list-style:none; }
+.office-card { display:grid; gap:3px; padding:10px 12px; border:1px solid var(--line); border-radius:6px; background:#fafbfb; font-size:13px; }
+.office-card strong { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+.office-card .subtle { margin:0; font-size:12px; }
+.office-form { display:grid; gap:8px; margin-top:14px; padding:12px; border:1px dashed var(--line); border-radius:6px; }
+.office-picker { display:grid; gap:6px; margin:12px 0 0; padding:0; border:0; }
+.page-title svg { vertical-align:-3px; }

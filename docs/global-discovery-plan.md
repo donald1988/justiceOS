@@ -218,3 +218,35 @@ Backend: 220 tests pass (14 new), ruff + mypy + migration check clean. Frontend:
 
 **Not yet:** services/intake/AI consumers of the context (G4, G6, G7), multiple offices and firm
 search (G3). Not verified in a browser — checked by build, lint and tests only.
+
+## 13. Progress — phase G3: offices, service areas, law firms (2026-12-05)
+
+Backend: 234 tests pass (14 new), ruff + mypy + migration check clean. Frontend: tsc, eslint,
+`npm test` and `next build` pass. Not verified in a browser.
+
+- **Offices** (`professionals.Office`) belong to the organization; `LegalProfessional.offices`
+  links lawyers to the offices they work from, so a multi-office firm, and a lawyer in several
+  cities, is one record each. There is one primary office per firm, and non-public offices are
+  never shown or searched. Backfill `professionals/0016` created an office per firm city.
+- **Service areas** (`ServiceArea`) say where a lawyer offers services (a city, a region or the
+  whole country, optionally remote). They are separate from offices (where they are) and from
+  credentials (where they are licensed). Area and country consistency is validated.
+- **Directory** (`apps/professionals/directory.py`, shared by lawyers and firms):
+  - Place filters match the primary city, public offices and service areas. Professionals
+    physically there come first (`is_local`).
+  - A country filter includes professionals offering services there from abroad.
+  - `consultation=in_person|virtual`.
+  - `licensed_in=<jurisdiction code>` counts only VERIFIED, unexpired credentials.
+- **Law firms:** `GET professionals/firms/` (same filters; excludes solo practices) and
+  `GET professionals/firms/<id>/` (public description, website, public offices, listed team only).
+  A firm is public only while it has a listed lawyer.
+- **Management:** `firm/profile/` and `firm/offices/` (editing requires `organization.manage`),
+  `me/service-areas/`, and `office_ids` on `me/`.
+- **UI:**
+  - Directory: Lawyers / Law firms toggle, consultation and "licensed in" filters, and badges
+    for "serves this area", video/phone and extra offices.
+  - New `/firms/[id]` firm page.
+  - Settings: firm profile and offices, service areas, and the offices each lawyer works from.
+- **Demo:** 8 demo firms got a second office.
+
+**Next:** G4, country availability and local terminology for legal services.

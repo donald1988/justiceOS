@@ -64,6 +64,41 @@ export type City = {
 
 export type CityRef = { id: string; name: string; country: string; path: CityPathItem[] };
 
+export type Office = {
+  id: string;
+  name: string;
+  city: CityRef | null;
+  address: string;
+  postal_code: string;
+  phone: string;
+  is_primary: boolean;
+  offers_in_person: boolean;
+  is_public?: boolean;
+};
+
+export type ServiceArea = {
+  id: string;
+  country: string;
+  division: { id: string; code: string; level: string; name: string } | null;
+  city: CityRef | null;
+  remote: boolean;
+};
+
+export type Firm = {
+  id: string;
+  name: string;
+  organization_type: string;
+  country: string | null;
+  public_description: string;
+  website: string;
+  offices: Office[];
+  team_count: number;
+  practice_areas: string[];
+  languages: string[];
+  verified_professionals: number;
+  accepts_online_booking: boolean;
+};
+
 export type Language = {
   code: string;
   english_name: string;
@@ -126,6 +161,7 @@ export type LegalProfessional = {
   years_of_experience: number | null;
   public_location: string;
   city: CityRef | null;
+  offices?: string[];
   is_public_listed: boolean;
   default_jurisdiction: Jurisdiction | null;
   preferred_language: string;
@@ -321,6 +357,10 @@ export type PublicProfessional = {
   practice_areas: string[];
   professional_name: string;
   city: CityRef | null;
+  offices: Office[];
+  service_areas: ServiceArea[];
+  is_local: boolean;
+  offers_virtual: boolean;
   is_verified: boolean;
   verified_credentials: {
     credential_type: CredentialType;

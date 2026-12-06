@@ -1,4 +1,5 @@
 import uuid
+from typing import Any
 
 from django.conf import settings
 from django.db import models
@@ -111,6 +112,10 @@ class LegalProfessional(models.Model):
         null=True,
         blank=True,
         related_name="+",
+    )
+    # Firm offices this professional works from (one firm, many offices, no duplicated records).
+    offices: "models.ManyToManyField[Office, Any]" = models.ManyToManyField(
+        "Office", blank=True, related_name="professionals"
     )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -332,3 +337,56 @@ class DirectoryInquiry(models.Model):
             models.Index(fields=["organization", "created_at"]),
             models.Index(fields=["organization", "status"]),
         ]
+
+
+class Office(models.Model):
+    """A physical location of a firm. Offices belong to the organization, so a firm with
+    several offices — and lawyers working from several of them — is never duplicated."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    organization = models.ForeignKey(Organization, on_delete=models.CASCADE, related_name="offices")
+    name = models.CharField(max_length=128, blank=True)
+    city = models.ForeignKey("jurisdictions.City", on_delete=models.PROTECT, related_name="+")
+    address = models.CharField(max_length=255, blank=True)
+    postal_code = models.CharField(max_length=16, blank=True)
+    phone = models.CharField(max_length=32, blank=True)
+    is_primary = models.BooleanField(default=False)
+    offers_in_person = models.BooleanField(default=True)
+    is_public = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-is_primary", "name", "created_at"]
+        indexes = [models.Index(fields=["organization"]), models.Index(fields=["city"])]
+
+    def __str__(self) -> str:
+        return self.name or f"{self.organization} — {self.city}"
+
+
+class ServiceArea(models.Model):
+    """Where a professional *offers services* — separate from where their offices are and from
+    where they are licensed. Country-wide when both division and city are empty."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    legal_professional = models.ForeignKey(
+        LegalProfessional, on_delete=models.CASCADE, related_name="service_areas"
+    )
+    country = models.ForeignKey("jurisdictions.Country", on_delete=models.CASCADE, related_name="+")
+    division = models.ForeignKey(
+        "jurisdictions.AdministrativeDivision",
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="+",
+    )
+    city = models.ForeignKey(
+        "jurisdictions.City", on_delete=models.CASCADE, null=True, blank=True, related_name="+"
+    )
+    remote = models.BooleanField(
+        default=False, help_text="Serves this area by video/phone, without a local office."
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["created_at"]
+        indexes = [models.Index(fields=["country", "division"])]

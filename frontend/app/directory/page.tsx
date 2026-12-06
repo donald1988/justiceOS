@@ -3,8 +3,10 @@
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Suspense, useDeferredValue, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import {
   BadgeCheck,
+  Building2,
   CalendarCheck,
   Eye,
   EyeOff,
@@ -14,6 +16,7 @@ import {
   MapPin,
   UserPlus,
   UserRound,
+  Video,
 } from "lucide-react";
 
 import { apiRequest, ApiError, formatApiErrorDetail } from "@/lib/api-client";
@@ -22,6 +25,8 @@ import { useI18n } from "@/lib/i18n";
 import BookingPicker from "@/components/booking-picker";
 import IntakeForm from "@/components/intake-form";
 import type {
+  Firm,
+  Jurisdiction,
   Paginated,
   PracticeArea,
   ProfessionalType,
@@ -192,11 +197,23 @@ function DirectoryCard({
             <p className="subtle directory-firm">{professional.organization_name}</p>
           )}
         </div>
-        {professional.accepts_online_booking && (
-          <span className="trust-pill bookable" title={t("dir.onlineBookingHint")}>
-            <CalendarCheck size={13} aria-hidden="true" /> {t("dir.onlineBooking")}
-          </span>
-        )}
+        <span className="trust-pills">
+          {professional.accepts_online_booking && (
+            <span className="trust-pill bookable" title={t("dir.onlineBookingHint")}>
+              <CalendarCheck size={13} aria-hidden="true" /> {t("dir.onlineBooking")}
+            </span>
+          )}
+          {professional.offers_virtual && (
+            <span className="trust-pill">
+              <Video size={13} aria-hidden="true" /> {t("firm.virtual")}
+            </span>
+          )}
+          {!professional.is_local && (
+            <span className="trust-pill serves">
+              {professional.service_areas.some((area) => area.remote) ? t("firm.servesRemote") : t("firm.serves")}
+            </span>
+          )}
+        </span>
       </div>
       {professional.is_verified ? (
         <p className="trust-line verified">
@@ -223,6 +240,8 @@ function DirectoryCard({
                 .filter(Boolean)
                 .join(", ")
             : professional.public_location}
+          {professional.offices.length > 1 &&
+            ` · ${t("firm.moreOffices", { count: professional.offices.length - 1 })}`}
         </p>
       )}
       {professional.spoken_languages?.length > 0 && (
@@ -283,6 +302,51 @@ function DirectoryCard({
   );
 }
 
+function FirmCard({ firm }: { firm: Firm }) {
+  const { t, languageName, countryName } = useI18n();
+  const primary = firm.offices.find((office) => office.is_primary) ?? firm.offices[0];
+  return (
+    <article className="feature-card firm-card">
+      <div className="directory-card-head">
+        <div>
+          <h3>
+            <Building2 size={16} aria-hidden="true" /> {firm.name}
+          </h3>
+          {primary?.city && (
+            <p className="subtle directory-firm">
+              <MapPin size={13} aria-hidden="true" />{" "}
+              {[primary.city.name, primary.city.path.at(-1)?.name, countryName(primary.city.country)]
+                .filter(Boolean)
+                .join(", ")}
+              {firm.offices.length > 1 && ` · ${t("firm.moreOffices", { count: firm.offices.length - 1 })}`}
+            </p>
+          )}
+        </div>
+        {firm.accepts_online_booking && (
+          <span className="trust-pill bookable">
+            <CalendarCheck size={13} aria-hidden="true" /> {t("dir.onlineBooking")}
+          </span>
+        )}
+      </div>
+      <p className="subtle">
+        {firm.team_count === 1 ? t("firm.teamOne") : t("firm.team", { count: firm.team_count })}
+        {firm.verified_professionals > 0 && (
+          <>
+            {" · "}
+            <BadgeCheck size={13} aria-hidden="true" /> {t("firm.verified", { count: firm.verified_professionals })}
+          </>
+        )}
+      </p>
+      {firm.practice_areas.length > 0 && <p className="subtle">{firm.practice_areas.slice(0, 6).join(", ")}</p>}
+      {firm.languages.length > 0 && <p className="subtle">{firm.languages.map(languageName).join(" · ")}</p>}
+      {firm.public_description && <p className="firm-blurb">{firm.public_description}</p>}
+      <Link className="small-button primary" href={`/firms/${firm.id}`}>
+        {t("firm.viewProfile")}
+      </Link>
+    </article>
+  );
+}
+
 export default function DirectoryPage() {
   // Everything on this page depends on browser-only state (UI language, the shared search
   // context restored from storage or the URL, the session, cached reference data). Because the
@@ -313,6 +377,9 @@ function DirectoryPageContent() {
   const [query, setQuery] = useState(searchParams.get("q") ?? "");
   const [verifiedOnly, setVerifiedOnly] = useState(searchParams.get("verified") === "1");
   const [bookableOnly, setBookableOnly] = useState(searchParams.get("bookable") === "1");
+  const [consultation, setConsultation] = useState(searchParams.get("consultation") ?? "");
+  const [licensedIn, setLicensedIn] = useState(searchParams.get("licensed_in") ?? "");
+  const mode = context.kind === "firms" ? "firms" : "lawyers";
   // Typing stays responsive; the search request follows the deferred value.
   const deferredQuery = useDeferredValue(query.trim());
 
@@ -320,6 +387,14 @@ function DirectoryPageContent() {
     queryKey: ["public-practice-areas"],
     queryFn: () => apiRequest<PracticeArea[]>("/api/v1/professionals/practice-areas/"),
   });
+  const jurisdictionsQuery = useQuery({
+    queryKey: ["public-jurisdictions", context.country],
+    queryFn: () => apiRequest<Jurisdiction[]>(`/api/v1/jurisdictions/?country=${context.country}`),
+    enabled: Boolean(context.country),
+  });
+  const licensingJurisdictions = (jurisdictionsQuery.data ?? []).filter(
+    (jurisdiction) => jurisdiction.level !== "SUPRANATIONAL"
+  );
   const professionalTypesQuery = useQuery({
     queryKey: ["public-professional-types"],
     queryFn: () => apiRequest<ProfessionalType[]>("/api/v1/professionals/types/"),
@@ -349,15 +424,22 @@ function DirectoryPageContent() {
     const params = toSearchParams(context, levels);
     if (!params.get("division") && context.divisions.PENDING) params.set("division", context.divisions.PENDING);
     if (professionalType) params.set("category", professionalType);
+    if (consultation) params.set("consultation", consultation);
+    if (licensedIn) params.set("licensed_in", licensedIn);
     const next = params.toString();
     if (next !== searchParams.toString()) {
       router.replace(next ? `${pathname}?${next}` : pathname, { scroll: false });
     }
-  }, [context, levels, professionalType, pathname, router, searchParams]);
+  }, [context, levels, professionalType, consultation, licensedIn, pathname, router, searchParams]);
 
-  const directoryQuery = useInfiniteQuery({
+  // Switching country drops a licence filter that belongs to the previous country.
+  const activeLicensedIn = licensingJurisdictions.some((j) => j.code === licensedIn) ? licensedIn : "";
+  const directoryQuery = useInfiniteQuery<Paginated<PublicProfessional | Firm>>({
     queryKey: [
       "public-directory",
+      mode,
+      consultation,
+      activeLicensedIn,
       context.country,
       division,
       context.city,
@@ -378,14 +460,17 @@ function DirectoryPageContent() {
       if (deferredQuery) params.set("q", deferredQuery);
       if (verifiedOnly) params.set("verified", "1");
       if (bookableOnly) params.set("bookable", "1");
-      return apiRequest<Paginated<PublicProfessional>>(`/api/v1/professionals/directory/?${params}`);
+      if (consultation) params.set("consultation", consultation);
+      if (activeLicensedIn) params.set("licensed_in", activeLicensedIn);
+      const endpoint = mode === "firms" ? "firms" : "directory";
+      return apiRequest<Paginated<PublicProfessional | Firm>>(`/api/v1/professionals/${endpoint}/?${params}`);
     },
     getNextPageParam: (lastPage, pages) => {
       const loaded = pages.reduce((total, page) => total + page.results.length, 0);
       return lastPage.next && loaded < lastPage.count ? loaded : undefined;
     },
   });
-  const professionals = directoryQuery.data?.pages.flatMap((page) => page.results) ?? [];
+  const results = directoryQuery.data?.pages.flatMap((page) => page.results) ?? [];
   const total = directoryQuery.data?.pages[0]?.count;
 
   return (
@@ -397,6 +482,20 @@ function DirectoryPageContent() {
         <h2>{t("dir.title")}</h2>
         <p className="subtle">{t("dir.lead")}</p>
 
+        <div className="mode-toggle" role="radiogroup" aria-label={t("firm.modeLabel")}>
+          {(["lawyers", "firms"] as const).map((value) => (
+            <button
+              aria-checked={mode === value}
+              className={mode === value ? "auth-tab active" : "auth-tab"}
+              key={value}
+              onClick={() => dispatch({ type: "kind", kind: value === "firms" ? "firms" : "all" })}
+              role="radio"
+              type="button"
+            >
+              {value === "firms" ? t("firm.modeFirms") : t("firm.modeLawyers")}
+            </button>
+          ))}
+        </div>
         <LocationPicker />
         <div className="location-actions">
           <p className="subtle small-note">{t("loc.searchNote")}</p>
@@ -441,6 +540,34 @@ function DirectoryPageContent() {
               </option>
             ))}
           </select>
+          <select
+            aria-label={t("firm.consultation")}
+            className="text-input"
+            onChange={(event) => setConsultation(event.target.value)}
+            value={consultation}
+          >
+            <option value="">{t("firm.consultationAny")}</option>
+            <option value="in_person">{t("firm.consultationInPerson")}</option>
+            <option value="virtual">{t("firm.consultationVirtual")}</option>
+          </select>
+          {context.country && licensingJurisdictions.length > 0 && (
+            <select
+              aria-label={t("firm.licensedIn")}
+              className="text-input"
+              onChange={(event) => setLicensedIn(event.target.value)}
+              title={t("firm.licensedHint")}
+              value={activeLicensedIn}
+            >
+              <option value="">
+                {t("firm.licensedIn")}: {t("firm.licensedAny")}
+              </option>
+              {licensingJurisdictions.map((jurisdiction) => (
+                <option key={jurisdiction.id} value={jurisdiction.code}>
+                  {t("firm.licensedIn")}: {jurisdiction.display_name}
+                </option>
+              ))}
+            </select>
+          )}
           <input
             className="text-input"
             onChange={(event) => setQuery(event.target.value)}
@@ -478,12 +605,14 @@ function DirectoryPageContent() {
           {directoryQuery.isError && (
             <p className="field-error">{t("dir.loadError")}</p>
           )}
-          {directoryQuery.isSuccess && professionals.length === 0 && (
-            <p className="empty-state">{t("dir.empty")}</p>
+          {directoryQuery.isSuccess && results.length === 0 && (
+            <p className="empty-state">{mode === "firms" ? t("firm.empty") : t("dir.empty")}</p>
           )}
-          {professionals.map((professional) => (
-            <DirectoryCard key={professional.id} practiceArea={practiceArea} professional={professional} />
-          ))}
+          {mode === "firms"
+            ? (results as Firm[]).map((firm) => <FirmCard firm={firm} key={firm.id} />)
+            : (results as PublicProfessional[]).map((professional) => (
+                <DirectoryCard key={professional.id} practiceArea={practiceArea} professional={professional} />
+              ))}
         </div>
         {directoryQuery.hasNextPage && (
           <div className="directory-more">

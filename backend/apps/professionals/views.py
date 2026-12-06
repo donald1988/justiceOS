@@ -8,19 +8,18 @@ from rest_framework.response import Response
 from rest_framework.throttling import UserRateThrottle
 from rest_framework.views import APIView
 
-from apps.jurisdictions.geography import division_and_descendant_ids, get_division
-from apps.jurisdictions.models import City, Country, Jurisdiction
+from apps.jurisdictions.models import AdministrativeDivision, City, Country, Jurisdiction
 from apps.jurisdictions.services import get_country, request_language_code
 from apps.organizations.models import OrganizationMembership
 from apps.organizations.policies import has_permission
-from apps.scheduling.models import SchedulingProfile
 
 from .conflicts import screen_inquiry
+from .directory import firm_public_profile, search_firms, search_professionals
 from .models import (
     DirectoryInquiry,
     LegalProfessional,
+    Office,
     PracticeArea,
-    ProfessionalCredential,
     ProfessionalType,
 )
 from .selectors import get_own_profile
@@ -29,8 +28,12 @@ from .serializers import (
     DirectoryInquiryCreateSerializer,
     DirectoryInquiryDeclineSerializer,
     DirectoryInquirySerializer,
+    FirmProfileSerializer,
+    FirmSerializer,
     LegalProfessionalCreateSerializer,
     LegalProfessionalSerializer,
+    OfficeSerializer,
+    OfficeWriteSerializer,
     PracticeAreaSelectionSerializer,
     PracticeAreaSerializer,
     ProfessionalCredentialCreateSerializer,
@@ -40,22 +43,28 @@ from .serializers import (
     ProfessionalTypeChangeSerializer,
     ProfessionalTypeSerializer,
     PublicProfessionalSerializer,
+    ServiceAreaSerializer,
+    ServiceAreaWriteSerializer,
     ServiceGuideSerializer,
 )
 from .services import (
     ConflictsFoundError,
     accept_directory_inquiry,
+    add_service_area,
     create_directory_inquiry,
     create_legal_professional,
     decline_directory_inquiry,
     delete_credential,
+    delete_office,
     professional_types_for_country,
+    save_office,
     set_practice_areas,
+    set_professional_offices,
     submit_credential,
+    update_firm_public_profile,
     update_preferences,
     update_professional_type,
     update_profile_fields,
-    verified_credentials_q,
 )
 
 MAX_CREDENTIALS_PER_PROFILE = 20
@@ -215,6 +224,13 @@ class MyProfessionalProfileView(APIView):
                 if jurisdiction_id
                 else None
             )
+        if "office_ids" in fields:
+            try:
+                set_professional_offices(
+                    legal_professional=profile, office_ids=fields.pop("office_ids")
+                )
+            except ValidationError as error:
+                return Response({"detail": error.messages}, status=status.HTTP_400_BAD_REQUEST)
         if "city_id" in fields:
             city_id = fields.pop("city_id")
             city = City.objects.filter(id=city_id, is_active=True).first() if city_id else None
@@ -317,100 +333,17 @@ def _truthy(value: str | None) -> bool:
 
 
 class PublicDirectoryListView(APIView):
-    """The public lawyer/firm directory: anyone can browse it, no account required.
+    """The public lawyer directory: anyone can browse it, no account required.
 
-    Paginated (`limit`/`offset`, max 50). Filters: country, language, practice_area,
-    professional_type, jurisdiction, `verified=1` (a VERIFIED, unexpired credential),
-    `bookable=1` (accepts online booking) and free-text `q` across the professional's name,
-    firm, title, bio, location and practice areas. Verified profiles sort first."""
+    Paginated (`limit`/`offset`, max 50). Filters (see `directory.search_professionals`):
+    country, division, city, language, practice_area, professional_type, jurisdiction,
+    licensed_in (verified credential), consultation (in_person|virtual), verified, bookable, q.
+    In a place search, professionals located there come before those who only serve it."""
 
     permission_classes = [permissions.AllowAny]
 
     def get(self, request):
-        params = request.query_params
-        verified_exists = models.Exists(
-            ProfessionalCredential.objects.filter(
-                verified_credentials_q(), legal_professional=models.OuterRef("pk")
-            )
-        )
-        bookable_exists = models.Exists(
-            SchedulingProfile.objects.filter(
-                membership__organization_id=models.OuterRef("organization_id"),
-                membership__user_id=models.OuterRef("user_id"),
-                membership__is_active=True,
-                accepts_online_booking=True,
-            )
-        )
-        profiles = (
-            LegalProfessional.objects.filter(is_public_listed=True, organization__is_active=True)
-            .annotate(
-                has_verified_credential=verified_exists, accepts_online_booking=bookable_exists
-            )
-            .select_related(
-                "organization",
-                "professional_type",
-                "default_jurisdiction",
-                "user",
-                "city__division",
-            )
-            .prefetch_related(
-                "practice_areas__practice_area",
-                "spoken_languages",
-                models.Prefetch(
-                    "credentials",
-                    queryset=ProfessionalCredential.objects.filter(verified_credentials_q()),
-                    to_attr="verified_credential_list",
-                ),
-            )
-        )
-        country = None
-        if country_code := params.get("country"):
-            profiles = profiles.filter(organization__country_id=country_code.upper())
-            country = Country.objects.filter(code=country_code.upper()).first()
-        if country is not None and (division_value := params.get("division")):
-            division = get_division(country, division_value)
-            if division is None:
-                profiles = profiles.none()
-            else:
-                # A place filter: the professional's city lies inside the division, or (legacy
-                # US listings without a city) their stated state is that division's jurisdiction.
-                in_place = models.Q(city__division_id__in=division_and_descendant_ids(division))
-                if division.legal_jurisdiction_id:
-                    in_place |= models.Q(
-                        city__isnull=True, default_jurisdiction_id=division.legal_jurisdiction_id
-                    )
-                profiles = profiles.filter(in_place)
-        if city_id := params.get("city"):
-            profiles = profiles.filter(city_id=city_id) if _is_uuid(city_id) else profiles.none()
-        if language_code := params.get("language"):
-            profiles = profiles.filter(spoken_languages__code=language_code.lower())
-        if practice_area_code := params.get("practice_area"):
-            profiles = profiles.filter(practice_areas__practice_area__code=practice_area_code)
-        if professional_type_code := params.get("professional_type"):
-            profiles = profiles.filter(professional_type__code=professional_type_code)
-        if jurisdiction_code := params.get("jurisdiction"):
-            profiles = profiles.filter(default_jurisdiction__code=jurisdiction_code)
-        if _truthy(params.get("verified")):
-            profiles = profiles.filter(has_verified_credential=True)
-        if _truthy(params.get("bookable")):
-            profiles = profiles.filter(accepts_online_booking=True)
-        if query := (params.get("q") or "").strip()[:100]:
-            text = models.Q()
-            for term in query.split()[:5]:
-                text &= (
-                    models.Q(user__first_name__icontains=term)
-                    | models.Q(user__last_name__icontains=term)
-                    | models.Q(organization__name__icontains=term)
-                    | models.Q(display_title__icontains=term)
-                    | models.Q(bio__icontains=term)
-                    | models.Q(public_location__icontains=term)
-                    | models.Q(practice_areas__practice_area__display_name__icontains=term)
-                )
-            profiles = profiles.filter(text)
-        # M2M filters can repeat rows; one distinct() at the end, then a stable order.
-        profiles = profiles.distinct().order_by(
-            "-has_verified_credential", "-accepts_online_booking", "organization__name", "id"
-        )
+        profiles = search_professionals(request.query_params)
         paginator = DirectoryPagination()
         page = paginator.paginate_queryset(profiles, request, view=self)
         return paginator.get_paginated_response(
@@ -650,3 +583,255 @@ class DirectoryInquiryTriageView(APIView):
             )
         inquiry.refresh_from_db()
         return Response(DirectoryInquirySerializer(inquiry).data)
+
+
+# --- law firms (public) -----------------------------------------------------------------------
+
+
+def _firm_extras(firm_ids) -> dict:
+    """Aggregates over each firm's *publicly listed* professionals only."""
+    extras: dict = {}
+    listed = search_professionals({}).filter(organization_id__in=list(firm_ids))
+    for profile in listed:
+        entry = extras.setdefault(
+            profile.organization_id,
+            {
+                "practice_areas": [],
+                "languages": [],
+                "verified": 0,
+                "bookable": False,
+                "team_count": 0,
+            },
+        )
+        entry["team_count"] += 1
+        entry["verified"] += int(bool(profile.has_verified_credential))
+        entry["bookable"] = entry["bookable"] or bool(profile.accepts_online_booking)
+        for link in profile.practice_areas.all():
+            if link.practice_area.display_name not in entry["practice_areas"]:
+                entry["practice_areas"].append(link.practice_area.display_name)
+        for language in profile.spoken_languages.all():
+            if language.code not in entry["languages"]:
+                entry["languages"].append(language.code)
+    return extras
+
+
+class FirmListView(APIView):
+    """Public law-firm search; accepts the same filters as the lawyer directory."""
+
+    permission_classes = [permissions.AllowAny]
+
+    def get(self, request):
+        paginator = DirectoryPagination()
+        page = paginator.paginate_queryset(search_firms(request.query_params), request, view=self)
+        context = {
+            "language": request_language_code(request),
+            "extras": _firm_extras(firm.id for firm in page),
+        }
+        return paginator.get_paginated_response(
+            FirmSerializer(page, many=True, context=context).data
+        )
+
+
+class FirmDetailView(APIView):
+    permission_classes = [permissions.AllowAny]
+
+    def get(self, request, firm_id):
+        firm = firm_public_profile(firm_id)
+        if firm is None:
+            return Response({"detail": "Firm not found."}, status=status.HTTP_404_NOT_FOUND)
+        language = request_language_code(request)
+        data = FirmSerializer(
+            firm, context={"language": language, "extras": _firm_extras([firm.id])}
+        ).data
+        team = search_professionals({}).filter(organization_id=firm.id)
+        data["team"] = PublicProfessionalSerializer(
+            team, many=True, context={"language": language}
+        ).data
+        return Response(data)
+
+
+# --- firm administration (members) -----------------------------------------------------------
+
+
+def _can_manage_firm(membership) -> bool:
+    return has_permission(membership=membership, permission_code="organization.manage")
+
+
+def _office_fields(data):
+    fields = dict(data)
+    if "city_id" in fields:
+        fields["city"] = City.objects.filter(id=fields.pop("city_id"), is_active=True).first()
+    return fields
+
+
+class FirmProfileView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+        membership = _active_membership(request)
+        if membership is None:
+            return Response({"detail": "No active organization."}, status=status.HTTP_403_FORBIDDEN)
+        organization = membership.organization
+        return Response(
+            {
+                "public_description": organization.public_description,
+                "website": organization.website,
+                "can_manage": _can_manage_firm(membership),
+            }
+        )
+
+    def patch(self, request):
+        membership = _active_membership(request)
+        if membership is None or not _can_manage_firm(membership):
+            return Response({"detail": "Firm management denied."}, status=status.HTTP_403_FORBIDDEN)
+        serializer = FirmProfileSerializer(data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        organization = update_firm_public_profile(
+            organization=membership.organization, actor=request.user, **serializer.validated_data
+        )
+        return Response(
+            {"public_description": organization.public_description, "website": organization.website}
+        )
+
+
+class OfficeListView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+        membership = _active_membership(request)
+        if membership is None:
+            return Response({"detail": "No active organization."}, status=status.HTTP_403_FORBIDDEN)
+        offices = Office.objects.filter(organization=membership.organization).select_related(
+            "city__division"
+        )
+        return Response(
+            OfficeSerializer(
+                offices, many=True, context={"language": request_language_code(request)}
+            ).data
+        )
+
+    def post(self, request):
+        membership = _active_membership(request)
+        if membership is None or not _can_manage_firm(membership):
+            return Response({"detail": "Firm management denied."}, status=status.HTTP_403_FORBIDDEN)
+        serializer = OfficeWriteSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            office = save_office(
+                organization=membership.organization,
+                actor=request.user,
+                **_office_fields(serializer.validated_data),
+            )
+        except ValidationError as error:
+            return Response({"detail": error.messages}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(
+            OfficeSerializer(office, context={"language": request_language_code(request)}).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class OfficeDetailView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def _office(self, request):
+        membership = _active_membership(request)
+        if membership is None or not _can_manage_firm(membership):
+            return membership, None
+        return membership, Office.objects.filter(
+            id=self.kwargs["office_id"], organization=membership.organization
+        ).first()
+
+    def patch(self, request, office_id):
+        membership, office = self._office(request)
+        if membership is None or not _can_manage_firm(membership):
+            return Response({"detail": "Firm management denied."}, status=status.HTTP_403_FORBIDDEN)
+        if office is None:
+            return Response({"detail": "Office not found."}, status=status.HTTP_404_NOT_FOUND)
+        serializer = OfficeWriteSerializer(data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        try:
+            office = save_office(
+                organization=membership.organization,
+                actor=request.user,
+                office=office,
+                **_office_fields(serializer.validated_data),
+            )
+        except ValidationError as error:
+            return Response({"detail": error.messages}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(
+            OfficeSerializer(office, context={"language": request_language_code(request)}).data
+        )
+
+    def delete(self, request, office_id):
+        membership, office = self._office(request)
+        if membership is None or not _can_manage_firm(membership):
+            return Response({"detail": "Firm management denied."}, status=status.HTTP_403_FORBIDDEN)
+        if office is None:
+            return Response({"detail": "Office not found."}, status=status.HTTP_404_NOT_FOUND)
+        delete_office(office=office, actor=request.user)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class MyServiceAreasView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+        profile = _own_profile(request)
+        if profile is None:
+            return Response({"detail": "Profile not found."}, status=status.HTTP_404_NOT_FOUND)
+        areas = profile.service_areas.select_related("division", "city__division")
+        return Response(
+            ServiceAreaSerializer(
+                areas, many=True, context={"language": request_language_code(request)}
+            ).data
+        )
+
+    def post(self, request):
+        profile = _own_profile(request)
+        if profile is None:
+            return Response({"detail": "Profile not found."}, status=status.HTTP_404_NOT_FOUND)
+        serializer = ServiceAreaWriteSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        country = Country.objects.filter(code=data["country"].upper(), is_active=True).first()
+        if country is None:
+            return Response({"detail": "Unknown country."}, status=status.HTTP_400_BAD_REQUEST)
+        division = (
+            AdministrativeDivision.objects.filter(id=data["division_id"]).first()
+            if data.get("division_id")
+            else None
+        )
+        city = (
+            City.objects.filter(id=data["city_id"]).select_related("division").first()
+            if data.get("city_id")
+            else None
+        )
+        if (data.get("division_id") and division is None) or (data.get("city_id") and city is None):
+            return Response({"detail": "Unknown place."}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            area = add_service_area(
+                legal_professional=profile,
+                actor=request.user,
+                country=country,
+                division=division,
+                city=city,
+                remote=data["remote"],
+            )
+        except ValidationError as error:
+            return Response({"detail": error.messages}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(
+            ServiceAreaSerializer(area, context={"language": request_language_code(request)}).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class MyServiceAreaDetailView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def delete(self, request, area_id):
+        profile = _own_profile(request)
+        area = profile.service_areas.filter(id=area_id).first() if profile is not None else None
+        if area is None:
+            return Response({"detail": "Service area not found."}, status=status.HTTP_404_NOT_FOUND)
+        area.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)

@@ -100,3 +100,15 @@ def city_path(city: City) -> list[AdministrativeDivision]:
         path.append(node)
         node = node.parent
     return list(reversed(path))
+
+
+def division_ancestor_ids(division: AdministrativeDivision | None) -> list:
+    """The division and every division containing it (department → region)."""
+    ids = []
+    node = division
+    for _ in range(MAX_DEPTH):
+        if node is None:
+            break
+        ids.append(node.id)
+        node = node.parent
+    return ids

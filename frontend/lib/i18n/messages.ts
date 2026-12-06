@@ -8,6 +8,7 @@
  */
 
 import { billingEn, billingEs, billingFr } from "./billing-messages";
+import { firmEn, firmEs, firmFr } from "./firm-messages";
 import { geoEn, geoEs, geoFr } from "./geo-messages";
 import { publicEn, publicEs, publicFr } from "./public-messages";
 import { schedulingEn, schedulingEs, schedulingFr } from "./scheduling-messages";
@@ -130,7 +131,7 @@ const coreEn = {
   "clients.failed": "Could not create client.",
 } as const;
 
-const en = { ...coreEn, ...schedulingEn, ...publicEn, ...workspaceEn, ...billingEn, ...geoEn } as const;
+const en = { ...coreEn, ...schedulingEn, ...publicEn, ...workspaceEn, ...billingEn, ...geoEn, ...firmEn } as const;
 
 export type MessageKey = keyof typeof en;
 type CoreCatalog = Record<keyof typeof coreEn, string>;
@@ -356,8 +357,8 @@ const coreEs: CoreCatalog = {
   "clients.failed": "No se pudo crear el cliente.",
 };
 
-const fr = { ...coreFr, ...schedulingFr, ...publicFr, ...workspaceFr, ...billingFr, ...geoFr };
-const es = { ...coreEs, ...schedulingEs, ...publicEs, ...workspaceEs, ...billingEs, ...geoEs };
+const fr = { ...coreFr, ...schedulingFr, ...publicFr, ...workspaceFr, ...billingFr, ...geoFr, ...firmFr };
+const es = { ...coreEs, ...schedulingEs, ...publicEs, ...workspaceEs, ...billingEs, ...geoEs, ...firmEs };
 
 export const CATALOGS: Record<"en" | "fr" | "es", Record<MessageKey, string>> = { en, fr, es };
 export type UiLanguage = "en" | "fr" | "es";

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 
 import { apiRequest, ApiError, formatApiErrorDetail } from "@/lib/api-client";
+import { useFirmOffices } from "@/components/firm-admin";
 import { CityCombobox } from "@/components/location-picker";
 import { useI18n } from "@/lib/i18n";
 import type { Jurisdiction, LegalProfessional } from "@/lib/types";
@@ -32,6 +33,8 @@ export default function ListingEditor({
   const [isPublicListed, setIsPublicListed] = useState(professional.is_public_listed);
   const [jurisdictionId, setJurisdictionId] = useState(professional.default_jurisdiction?.id ?? "");
   const [cityId, setCityId] = useState(professional.city?.id ?? "");
+  const [officeIds, setOfficeIds] = useState<string[]>(professional.offices ?? []);
+  const officesQuery = useFirmOffices();
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
 
@@ -48,6 +51,7 @@ export default function ListingEditor({
           is_public_listed: isPublicListed,
           default_jurisdiction_id: jurisdictionId || null,
           city_id: cityId || null,
+          office_ids: officeIds,
         },
       });
       await queryClient.invalidateQueries({ queryKey: ["professional-me"] });
@@ -109,6 +113,26 @@ export default function ListingEditor({
         onChange={(city) => setCityId(city?.id ?? "")}
         value={cityId}
       />
+
+      {(officesQuery.data?.length ?? 0) > 0 && (
+        <fieldset className="office-picker">
+          <legend className="field-label">{t("office.mine")}</legend>
+          {officesQuery.data?.map((office) => (
+            <label className="inline-check" key={office.id}>
+              <input
+                checked={officeIds.includes(office.id)}
+                onChange={(event) =>
+                  setOfficeIds((current) =>
+                    event.target.checked ? [...current, office.id] : current.filter((id) => id !== office.id)
+                  )
+                }
+                type="checkbox"
+              />
+              {office.name || [office.city?.name, office.city?.path.at(-1)?.name].filter(Boolean).join(", ")}
+            </label>
+          ))}
+        </fieldset>
+      )}
 
       <label className="field-label" htmlFor="public-location">
         {t("listing.location")}
