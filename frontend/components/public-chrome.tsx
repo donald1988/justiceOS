@@ -54,9 +54,9 @@ export function PublicHeader() {
           </Link>
         ))}
         <LanguageSwitcher />
-        <Link href="/login">{t("pub.nav.signIn")}</Link>
-        <Link className="new-button" href="/register">
-          {t("pub.nav.createAccount")}
+        {/* One entry point: the sign-in page links to account creation for new users. */}
+        <Link className="new-button" href="/login">
+          {t("pub.nav.signIn")}
         </Link>
       </nav>
     </header>
