@@ -1,6 +1,7 @@
 import hashlib
 
 from django.contrib import admin, messages
+from django.db import models
 
 from .legal_sources import index_legal_source
 from .models import LegalSource
@@ -26,6 +27,7 @@ class LegalSourceAdmin(admin.ModelAdmin):
     filter_horizontal = ("practice_areas",)
     readonly_fields = ("content_hash", "created_at", "updated_at")
     actions = ("reindex",)
+    formfield_overrides = {models.URLField: {"assume_scheme": "https"}}
 
     def save_model(self, request, obj, form, change):
         obj.content_hash = hashlib.sha256(obj.text.encode("utf-8")).hexdigest()

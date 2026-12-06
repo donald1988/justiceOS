@@ -24,3 +24,6 @@ SECURE_HSTS_PRELOAD = True
 SECURE_CONTENT_TYPE_NOSNIFF = True
 SECURE_REFERRER_POLICY = "same-origin"
 LOGGING = build_logging(debug=False)
+
+# Clients only see intake questions a qualified professional has reviewed (see the admin).
+INTAKE_REQUIRE_REVIEWED_TEMPLATES = os.getenv("INTAKE_REQUIRE_REVIEWED_TEMPLATES", "true") == "true"

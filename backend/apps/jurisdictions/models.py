@@ -135,6 +135,44 @@ class Country(models.Model):
     def __str__(self) -> str:
         return f"{self.english_name} ({self.code})"
 
+    def clean(self) -> None:
+        """Hierarchy configuration is read by search, matching and AI retrieval; a typo here
+        would silently empty a search or drop a layer of law, so it is checked on save."""
+        from django.core.exceptions import ValidationError
+
+        errors: dict[str, str] = {}
+        valid_levels = set(AdministrativeDivision.Level.values)
+        levels = self.division_levels
+        if not isinstance(levels, list) or not all(isinstance(level, str) for level in levels):
+            errors["division_levels"] = "Must be a list of division levels, outermost first."
+        elif unknown := sorted(set(levels) - valid_levels):
+            errors["division_levels"] = f"Unknown level(s) {unknown}; use {sorted(valid_levels)}."
+        elif len(set(levels)) != len(levels):
+            errors["division_levels"] = "A level may appear only once."
+        search = self.search_levels
+        if not isinstance(search, list) or not all(isinstance(level, str) for level in search):
+            errors["search_levels"] = "Must be a list of division levels."
+        elif "division_levels" not in errors:
+            if missing := [level for level in search if level not in levels]:
+                errors["search_levels"] = f"{missing} must also be in division levels."
+            elif [level for level in levels if level in search] != search:
+                errors["search_levels"] = "Keep the same order as division levels."
+        bodies = self.supranational_bodies
+        if not isinstance(bodies, list) or not all(isinstance(body, str) for body in bodies):
+            errors["supranational_bodies"] = 'Must be a list of codes, e.g. ["OHADA"].'
+        else:
+            known = set(
+                Jurisdiction.objects.filter(
+                    code__in=bodies, level=Jurisdiction.Level.SUPRANATIONAL
+                ).values_list("code", flat=True)
+            )
+            if unknown_bodies := sorted(set(bodies) - known):
+                errors["supranational_bodies"] = (
+                    f"{unknown_bodies}: create these as SUPRANATIONAL jurisdictions first."
+                )
+        if errors:
+            raise ValidationError(errors)
+
     @property
     def allows_workspaces(self) -> bool:
         return self.is_active and self.launch_status in (

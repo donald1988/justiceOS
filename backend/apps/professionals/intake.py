@@ -7,6 +7,7 @@ applies to questions that are actually shown (their `show_if` condition holds).
 
 from datetime import date
 
+from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db.models import Q
 
@@ -19,7 +20,11 @@ MAX_QUESTIONS = 30
 
 def resolve_template(country, practice_area: PracticeArea | None) -> IntakeTemplate | None:
     """Most specific active template: country+area → area only → country only."""
-    candidates = IntakeTemplate.objects.filter(is_active=True).filter(
+    candidates = IntakeTemplate.objects.filter(is_active=True)
+    if getattr(settings, "INTAKE_REQUIRE_REVIEWED_TEMPLATES", False):
+        # Production: only content a qualified professional has signed off on reaches clients.
+        candidates = candidates.filter(reviewed=True)
+    candidates = candidates.filter(
         Q(country=country) | Q(country__isnull=True),
         Q(practice_area=practice_area) | Q(practice_area__isnull=True),
     )

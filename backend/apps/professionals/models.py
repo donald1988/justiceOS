@@ -434,6 +434,79 @@ class PracticeAreaCountry(models.Model):
         indexes = [models.Index(fields=["country", "is_available"])]
 
 
+class MatchingWeights(models.Model):
+    """Ranking weights for lawyer matching (layer B), per country, with one global row (no
+    country) as the fallback; built-in defaults apply when neither exists.
+
+    Only *ranking* is configurable. Eligibility (verified licence covering the matter's
+    jurisdiction, practice area, conflicts, country open) is a legal safety rule and stays in
+    code, so no setting here can put an ineligible professional in front of a client."""
+
+    DEFAULTS: dict[str, float] = {
+        "practice_area_primary": 3,
+        "practice_area": 2,
+        "speaks_language": 2,
+        "same_city": 2,
+        "nearby": 1,
+        "serves_area": 1,
+        "online_booking": 1,
+        "virtual_available": 0.5,
+        "experience_per_decade": 1,
+        "experience_cap_years": 20,
+        "ai_shortlist": 10,
+    }
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    country = models.OneToOneField(
+        "jurisdictions.Country",
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="+",
+        help_text="Leave empty for the global default.",
+    )
+    practice_area_primary = models.FloatField(default=3, help_text="Main practice area matches.")
+    practice_area = models.FloatField(default=2, help_text="Secondary practice area matches.")
+    speaks_language = models.FloatField(default=2)
+    same_city = models.FloatField(default=2)
+    nearby = models.FloatField(default=1, help_text="Same region/state as the client's city.")
+    serves_area = models.FloatField(default=1, help_text="Declared service area covers the city.")
+    online_booking = models.FloatField(default=1)
+    virtual_available = models.FloatField(default=0.5)
+    experience_per_decade = models.FloatField(default=1)
+    experience_cap_years = models.PositiveSmallIntegerField(default=20)
+    ai_shortlist = models.PositiveSmallIntegerField(
+        default=10, help_text="How many top candidates Claude may re-order; 0 turns AI off."
+    )
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name_plural = "matching weights"
+
+    def __str__(self) -> str:
+        return f"Matching weights ({self.country_id or 'global'})"
+
+    def clean(self):
+        from django.core.exceptions import ValidationError
+
+        limits = {"experience_cap_years": 50, "ai_shortlist": 25}
+        errors = {}
+        for name in self.DEFAULTS:
+            value, limit = getattr(self, name), limits.get(name, 10)
+            if value is None or not 0 <= value <= limit:
+                errors[name] = f"Must be between 0 and {limit}."
+        if (
+            self.country_id is None
+            and MatchingWeights.objects.filter(country__isnull=True).exclude(pk=self.pk).exists()
+        ):
+            errors["country"] = "A global default already exists; edit it instead."
+        if errors:
+            raise ValidationError(errors)
+
+    def as_dict(self) -> dict[str, float]:
+        return {name: getattr(self, name) for name in self.DEFAULTS}
+
+
 class MatchRequest(models.Model):
     """Audit record of one matching run. Data-minimised: the client's description is never
     stored (only its length); exclusions are kept as counts per reason code."""
@@ -465,6 +538,9 @@ class MatchRequest(models.Model):
     exclusions = models.JSONField(default=dict, blank=True)
     method = models.CharField(max_length=16, choices=Method.choices, default=Method.DETERMINISTIC)
     model = models.CharField(max_length=64, blank=True)
+    weights = models.JSONField(
+        default=dict, blank=True, help_text="Ranking weights in force for this request."
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -522,6 +598,15 @@ class IntakeTemplate(models.Model):
     reviewed = models.BooleanField(
         default=False, help_text="Content reviewed by a qualified professional for this country."
     )
+    reviewed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+    )
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    review_notes = models.CharField(max_length=500, blank=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
@@ -539,3 +624,20 @@ class IntakeTemplate(models.Model):
         if self.country_id is None and self.practice_area_id is None:
             raise ValidationError("Choose a country, a practice area, or both.")
         validate_questions(self.questions)
+
+    def save(self, *args, **kwargs) -> None:
+        # A review covers the exact questions that were read: changing them (or the target)
+        # withdraws it, so edited content can't keep a "reviewed" flag it never earned.
+        if not self._state.adding and self.reviewed:
+            previous = (
+                IntakeTemplate.objects.filter(pk=self.pk)
+                .values("questions", "country_id", "practice_area_id")
+                .first()
+            )
+            if previous and (
+                previous["questions"] != self.questions
+                or previous["country_id"] != self.country_id
+                or previous["practice_area_id"] != self.practice_area_id
+            ):
+                self.reviewed, self.reviewed_by, self.reviewed_at = False, None, None
+        super().save(*args, **kwargs)

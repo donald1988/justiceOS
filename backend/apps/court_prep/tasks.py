@@ -3,7 +3,7 @@
 from celery import shared_task
 from django.utils import timezone
 
-from apps.accounts.tasks import send_email_task
+from apps.common.emails import format_when, language_for_user, send_email
 from apps.notifications.models import Notification
 
 from .services import archive_past_due_court_events, due_reminders
@@ -14,14 +14,16 @@ def dispatch_due_reminders() -> int:
     sent = 0
     for reminder in due_reminders():
         deadline = reminder.deadline
-        recipient = deadline.matter.lead_lawyer.user.email
-        send_email_task.delay(
-            recipient=recipient,
-            subject=f"Deadline reminder: {deadline.title}",
-            body=(
-                f"'{deadline.title}' for matter {deadline.matter.matter_number} "
-                f"is due at {deadline.due_at.isoformat()}."
-            ),
+        lawyer = deadline.matter.lead_lawyer.user
+        language = language_for_user(lawyer)
+        timezone_name = getattr(getattr(lawyer, "profile", None), "timezone", "") or "UTC"
+        send_email(
+            key="deadline.reminder",
+            user=lawyer,
+            language=language,
+            title=deadline.title,
+            matter=deadline.matter.matter_number,
+            due=format_when(deadline.due_at, timezone_name, language),
         )
         Notification.objects.create(
             recipient_id=deadline.matter.lead_lawyer.user_id,

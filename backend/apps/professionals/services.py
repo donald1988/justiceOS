@@ -3,9 +3,10 @@ from django.db import models, transaction
 from django.utils import timezone
 
 from apps.audit.services import record_audit_event
-from apps.common.services import dispatch_email, record_outbox_event
+from apps.common.emails import language_for_user, send_email, term
+from apps.common.services import record_outbox_event
 from apps.jurisdictions.models import Jurisdiction
-from apps.jurisdictions.services import get_language, get_languages
+from apps.jurisdictions.services import get_language, get_languages, localized_name
 from apps.organizations.models import Organization
 
 from .models import (
@@ -266,26 +267,27 @@ def create_directory_inquiry(
         resource_type="directory_inquiry",
         resource_id=inquiry.id,
     )
-    dispatch_email(
-        recipient=legal_professional.user.email,
-        subject=(
-            f"{'URGENT: ' if urgency == DirectoryInquiry.Urgency.URGENT else ''}"
-            f"New consultation request from {name}"
-        ),
-        body=(
-            f"{name} ({requested_by.email}{', ' + phone if phone else ''}) contacted you "
-            f"through the JusticeOS directory.\n\n"
-            + "".join(
-                f"{label}: {value}\n"
-                for label, value in (
-                    ("Area", practice_area.display_name if practice_area else ""),
-                    ("Urgency", inquiry.get_urgency_display() if urgency else ""),
-                    ("Deadline mentioned", known_deadline or ""),
-                )
-                if value
-            )
-            + f"\n{message}\n\nRun the conflict check in JusticeOS before accepting."
-        ),
+    language = language_for_user(legal_professional.user)
+    details = "".join(
+        f"{term(label, language)}: {value}\n"
+        for label, value in (
+            ("label.area", localized_name(practice_area, language) if practice_area else ""),
+            ("label.urgency", term(f"urgency.{urgency}", language) if urgency else ""),
+            ("label.deadline", known_deadline or ""),
+        )
+        if value
+    )
+    send_email(
+        key="inquiry.received",
+        user=legal_professional.user,
+        language=language,
+        urgent=term("urgent_prefix", language)
+        if urgency == DirectoryInquiry.Urgency.URGENT
+        else "",
+        name=name,
+        contact=f"{requested_by.email}{', ' + phone if phone else ''}",
+        details=details,
+        message=message,
     )
     return inquiry
 
@@ -401,14 +403,8 @@ def accept_directory_inquiry(
         resource_id=inquiry.id,
     )
     if not reused:
-        dispatch_email(
-            recipient=inquiry.requested_by.email,
-            subject=f"{inquiry.organization.name} added you as a client on JusticeOS",
-            body=(
-                f"{inquiry.organization.name} has accepted your consultation request and added "
-                "you as a client. Sign in to the client portal to see anything they share with "
-                "you."
-            ),
+        send_email(
+            key="inquiry.accepted", user=inquiry.requested_by, firm=inquiry.organization.name
         )
     return client
 
@@ -442,15 +438,11 @@ def decline_directory_inquiry(*, inquiry: DirectoryInquiry, declined_by, reason:
         resource_type="directory_inquiry",
         resource_id=inquiry.id,
     )
-    dispatch_email(
+    send_email(
+        key="inquiry.declined",
         recipient=inquiry.email,
-        subject=f"Your consultation request to {inquiry.organization.name}",
-        body=(
-            f"{inquiry.organization.name} is unable to take on your request at this time. "
-            "This is not a judgment on the merits of your matter. You can search the JusticeOS "
-            "directory for other professionals. Time limits may apply to legal claims, so "
-            "please seek advice promptly."
-        ),
+        language=language_for_user(inquiry.requested_by),
+        firm=inquiry.organization.name,
     )
     return inquiry
 

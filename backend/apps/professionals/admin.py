@@ -4,6 +4,7 @@ from .models import (
     DirectoryInquiry,
     IntakeTemplate,
     LegalProfessional,
+    MatchingWeights,
     PracticeArea,
     PracticeAreaCountry,
     ProfessionalCredential,
@@ -118,6 +119,70 @@ class IntakeTemplateAdmin(admin.ModelAdmin):
     """Country/area intake questions. Bump `version` when changing questions so stored answers
     keep pointing at what the client actually saw; set `reviewed` only after legal review."""
 
-    list_display = ("name", "country", "practice_area", "version", "is_active", "reviewed")
+    list_display = (
+        "name",
+        "country",
+        "practice_area",
+        "version",
+        "is_active",
+        "reviewed",
+        "reviewed_by",
+        "reviewed_at",
+    )
     list_filter = ("reviewed", "is_active", "country")
     search_fields = ("name",)
+    # Review is only given through the action below, which records who and when; editing the
+    # questions withdraws it automatically (IntakeTemplate.save).
+    readonly_fields = ("reviewed", "reviewed_by", "reviewed_at", "updated_at")
+    actions = ("mark_reviewed", "withdraw_review")
+
+    @admin.action(description="Mark as reviewed by me (legal review done)")
+    def mark_reviewed(self, request, queryset):
+        from django.utils import timezone
+
+        from apps.audit.services import record_audit_event
+
+        count = 0
+        for template in queryset:
+            template.reviewed, template.reviewed_by = True, request.user
+            template.reviewed_at = timezone.now()
+            template.save(update_fields=["reviewed", "reviewed_by", "reviewed_at", "updated_at"])
+            record_audit_event(
+                action="professional.intake_template_reviewed",
+                resource_type="intake_template",
+                resource_id=template.id,
+                actor_id=request.user.id,
+                metadata={"version": template.version},
+            )
+            count += 1
+        self.message_user(request, f"{count} template(s) marked as reviewed.", messages.SUCCESS)
+
+    @admin.action(description="Withdraw review")
+    def withdraw_review(self, request, queryset):
+        from apps.audit.services import record_audit_event
+
+        for template in queryset.filter(reviewed=True):
+            record_audit_event(
+                action="professional.intake_template_review_withdrawn",
+                resource_type="intake_template",
+                resource_id=template.id,
+                actor_id=request.user.id,
+            )
+        count = queryset.update(reviewed=False, reviewed_by=None, reviewed_at=None)
+        self.message_user(request, f"Review withdrawn from {count} template(s).", messages.SUCCESS)
+
+
+@admin.register(MatchingWeights)
+class MatchingWeightsAdmin(admin.ModelAdmin):
+    """Ranking weights only. Eligibility (verified licence for the matter's jurisdiction, area,
+    conflicts) is fixed in code. Each match request records the weights it used."""
+
+    list_display = (
+        "__str__",
+        "practice_area_primary",
+        "speaks_language",
+        "same_city",
+        "online_booking",
+        "ai_shortlist",
+        "updated_at",
+    )

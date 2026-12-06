@@ -13,7 +13,8 @@ from django.db import transaction
 from django.utils import timezone
 
 from apps.audit.services import record_audit_event
-from apps.common.services import dispatch_email, record_outbox_event
+from apps.common.emails import send_email
+from apps.common.services import record_outbox_event
 from apps.jurisdictions.services import (
     build_locale,
     default_ui_language,
@@ -73,19 +74,6 @@ def record_login_attempt(
             success=False,
             failure_reason=reason,
         )
-
-
-_VERIFICATION_EMAIL = {
-    "en": ("Verify your JusticeOS email", "Use this verification token: {token}"),
-    "fr": (
-        "Vérifiez votre adresse e-mail JusticeOS",
-        "Utilisez ce code de vérification : {token}",
-    ),
-    "es": (
-        "Verifique su correo electrónico de JusticeOS",
-        "Use este código de verificación: {token}",
-    ),
-}
 
 
 def validate_timezone(value: str) -> str:
@@ -151,11 +139,9 @@ def register_user(
         actor_id=user.id,
         payload={"user_id": str(user.id)},
     )
-    subject, body = _VERIFICATION_EMAIL.get(language_row.code, _VERIFICATION_EMAIL["en"])
+    language_code = language_row.code
     transaction.on_commit(
-        lambda: dispatch_email(
-            recipient=user.email, subject=subject, body=body.format(token=raw_token)
-        )
+        lambda: send_email(key="account.verify", user=user, language=language_code, token=raw_token)
     )
     return user, raw_token
 
@@ -279,11 +265,7 @@ def create_password_reset(*, email: str) -> str | None:
         resource_id=user.id,
         actor_id=user.id,
     )
-    dispatch_email(
-        recipient=user.email,
-        subject="Reset your JusticeOS password",
-        body=f"Use this password reset token: {raw_token}",
-    )
+    send_email(key="account.password_reset", user=user, token=raw_token)
     return raw_token
 
 

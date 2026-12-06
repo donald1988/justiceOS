@@ -9,7 +9,8 @@ from django.utils import timezone
 from django.utils.text import slugify
 
 from apps.audit.services import record_audit_event
-from apps.common.services import dispatch_email, record_outbox_event
+from apps.common.emails import send_email
+from apps.common.services import record_outbox_event
 from apps.jurisdictions.services import (
     FALLBACK_COUNTRY,
     default_ui_language,
@@ -304,13 +305,13 @@ def create_firm_member(
         expires_at=timezone.now() + timedelta(hours=72),
     )
     transaction.on_commit(
-        lambda: dispatch_email(
-            recipient=user.email,
-            subject=f"You've been added to {organization.name} on JusticeOS",
-            body=(
-                f"{created_by.email} added you to {organization.name} as {role.name}. "
-                f"Set your password using this token: {raw_token}"
-            ),
+        lambda: send_email(
+            key="organization.member_added",
+            user=user,
+            organization=organization.name,
+            inviter=created_by.email,
+            role=role.name,
+            token=raw_token,
         )
     )
     record_audit_event(

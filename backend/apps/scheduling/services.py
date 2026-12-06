@@ -7,7 +7,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from apps.audit.services import record_audit_event
-from apps.common.services import dispatch_email
+from apps.common.emails import format_when, language_for_user, send_email, term
 from apps.matters.policies import has_matter_access
 from apps.organizations.models import OrganizationMembership
 
@@ -170,11 +170,7 @@ def create_task(*, membership: OrganizationMembership, user, assignee=None, **fi
         organization_id=membership.organization_id, assignee=assignee, created_by=user, **fields
     )
     if assignee.id != membership.id:
-        dispatch_email(
-            recipient=assignee.user.email,
-            subject=f"New task assigned: {task.title}",
-            body=f"{user.email} assigned you a task in JusticeOS: {task.title}",
-        )
+        send_email(key="task.assigned", user=assignee.user, title=task.title, assigner=user.email)
     return task
 
 
@@ -323,15 +319,6 @@ def host_membership_for(professional) -> OrganizationMembership | None:
     ).first()
 
 
-def _format_local(moment: datetime, tz_name: str) -> str:
-    try:
-        zone = ZoneInfo(tz_name)
-    except Exception:
-        zone = ZoneInfo("UTC")
-        tz_name = "UTC"
-    return f"{moment.astimezone(zone):%A %d %B %Y, %H:%M} ({tz_name})"
-
-
 @transaction.atomic
 def book_consultation(
     *,
@@ -422,27 +409,31 @@ def book_consultation(
     )
     _create_booking_tasks(booking=booking, needs_manual_link=meeting.needs_manual_link, now=now)
 
-    when_host = _format_local(start_at, profile.timezone)
-    when_client = _format_local(start_at, client_timezone or profile.timezone)
-    location_label = LocationType(location_type).label
+    client_language = language_for_user(requested_by)
+    host_language = language_for_user(host.user)
+    when_host = format_when(start_at, profile.timezone, host_language)
+    location_label = LocationType(location_type).label  # in-app params; the UI translates
     transaction.on_commit(
         lambda: (
-            dispatch_email(
-                recipient=requested_by.email,
-                subject=f"Consultation confirmed: {when_client}",
-                body=(
-                    f"Your {profile.consultation_minutes}-minute consultation with {host_name} "
-                    f"is confirmed for {when_client}.\n\nHow to join ({location_label}): "
-                    f"{meeting.location_detail}"
-                ),
+            send_email(
+                key="booking.confirmed",
+                user=requested_by,
+                language=client_language,
+                when=format_when(start_at, client_timezone or profile.timezone, client_language),
+                minutes=profile.consultation_minutes,
+                host=host_name,
+                location=term(f"location.{location_type}", client_language),
+                detail=meeting.location_detail,
             ),
-            dispatch_email(
-                recipient=host.user.email,
-                subject=f"New consultation booked: {name}, {when_host}",
-                body=(
-                    f"{name} ({requested_by.email}{', ' + phone if phone else ''}) booked a "
-                    f"{location_label} consultation for {when_host}.\n\n{message}"
-                ),
+            send_email(
+                key="booking.new",
+                user=host.user,
+                language=host_language,
+                when=when_host,
+                name=name,
+                contact=f"{requested_by.email}{', ' + phone if phone else ''}",
+                location=term(f"location.{location_type}", host_language),
+                message=message,
             ),
         )
     )
@@ -548,13 +539,17 @@ def cancel_booking(
         status=Task.Status.CANCELLED, updated_at=timezone.now()
     )
     by_client = cancelled_by.id == booking.requested_by_id
-    other_party = booking.host.user.email if by_client else booking.email
-    when = _format_local(booking.start_at, booking.client_timezone or "UTC")
+    other_user = booking.host.user if by_client else booking.requested_by
+    other_address = booking.host.user.email if by_client else booking.email
+    language = language_for_user(other_user)
+    when = format_when(booking.start_at, booking.client_timezone or "UTC", language)
     transaction.on_commit(
-        lambda: dispatch_email(
-            recipient=other_party,
-            subject=f"Consultation cancelled: {when}",
-            body=f"The consultation on {when} was cancelled. {reason}".strip(),
+        lambda: send_email(
+            key="booking.cancelled",
+            recipient=other_address,
+            language=language,
+            when=when,
+            reason=reason,
         )
     )
     from apps.notifications.services import notify_users

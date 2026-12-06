@@ -209,3 +209,9 @@ AI_ANTHROPIC_TRIAGE_EFFORT = os.getenv("AI_ANTHROPIC_TRIAGE_EFFORT", "medium")
 AI_ANTHROPIC_FALLBACKS = os.getenv("AI_ANTHROPIC_FALLBACKS", "true").lower() == "true"
 
 LOGGING = build_logging(debug=DEBUG)
+
+# Only intake templates reviewed by a qualified professional are shown to clients when true.
+# Off in development (seeded templates are unreviewed); on by default in production.
+INTAKE_REQUIRE_REVIEWED_TEMPLATES = (
+    os.getenv("INTAKE_REQUIRE_REVIEWED_TEMPLATES", "false") == "true"
+)

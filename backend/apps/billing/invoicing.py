@@ -21,7 +21,7 @@ from django.utils import timezone
 
 from apps.audit.services import record_audit_event
 from apps.clients.models import Client, ClientPortalAccess
-from apps.common.services import dispatch_email
+from apps.common.emails import send_email
 from apps.matters.models import EthicalWallMembership, Matter
 from apps.organizations.policies import has_permission
 
@@ -271,13 +271,12 @@ def issue_invoice(*, invoice: Invoice, issued_by) -> Invoice:
         resource_id=invoice.id,
     )
     for recipient in _portal_recipients(invoice.client_id):
-        dispatch_email(
+        send_email(
+            key="invoice.issued",
             recipient=recipient,
-            subject=f"Invoice {invoice.number} from {firm}",
-            body=(
-                f"{firm} has issued invoice {invoice.number} for {amount}. "
-                "Sign in to the JusticeOS client portal to view and pay it."
-            ),
+            firm=firm,
+            number=invoice.number,
+            amount=amount,
         )
     return invoice
 

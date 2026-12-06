@@ -380,5 +380,36 @@ behaviour.
 loaded from the official publisher (e.g. Légifrance via Etalab, EUR-Lex, OHADA's official site,
 state legislatures).
 
-**Next:** G8, admin tools (dataset import, hierarchy config, matching rules, intake template
-review) and localization of server-generated text.
+**Done in G8 (section 18):** admin tools and localization of server-generated text.
+
+## 18. Progress — phase G8: admin tools and localized server text (2026-12-06)
+
+Backend: 315 tests pass (35 new, including admin page smoke tests); ruff, mypy and the migration check are clean.
+
+- **Localized emails** (`apps/common/emails.py`): all 12 transactional emails (verification,
+  password reset, team invitation, invoice, inquiry received/accepted/declined, task assigned,
+  booking confirmed/new/cancelled, deadline reminder) are defined once per language (en/fr/es)
+  and sent in the recipient's profile language. Recipients known only by address get their
+  account's language, else English. Dates, consultation types and urgency are localized too;
+  people's own text (names, messages) is sent as written. A test checks every email exists in
+  every language with the same placeholders. In-app notifications were already localized by the
+  UI from `kind` + `params`.
+- **Intake template review:** `reviewed_by`, `reviewed_at`, `review_notes`. Review is granted
+  only through the admin action "Mark as reviewed by me", which is audited along with "Withdraw
+  review". Changing a template's questions or target withdraws its review automatically.
+  `INTAKE_REQUIRE_REVIEWED_TEMPLATES` (off in development, **on by default in production**) means
+  clients only see reviewed questions.
+- **Matching rules:** `MatchingWeights` per country, with a global row and built-in defaults, for
+  every ranking factor plus the size of the Claude re-rank shortlist (0 turns AI off). Validated
+  ranges; each `MatchRequest` stores the weights it used. Eligibility is deliberately **not**
+  configurable: it is a legal safety rule.
+- **Hierarchy configuration:** `Country.clean()` validates `division_levels` (known, unique),
+  `search_levels` (a subset in the same order) and `supranational_bodies` (existing
+  SUPRANATIONAL jurisdictions). The Country admin shows the licensing scope and a "Geography
+  loaded" summary (divisions per level, cities, unconfigured levels). New admins for
+  administrative divisions (with their legal jurisdiction) and cities.
+- **Dataset import:** `import_geonames` (cities and divisions, `--dry-run`) and
+  `import_legal_sources` cover the geography and legal-source datasets.
+
+**Not localized yet:** API validation and error messages (English), and the Django admin (staff
+only).
