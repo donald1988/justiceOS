@@ -418,3 +418,58 @@ class PracticeAreaCountry(models.Model):
             )
         ]
         indexes = [models.Index(fields=["country", "is_available"])]
+
+
+class MatchRequest(models.Model):
+    """Audit record of one matching run. Data-minimised: the client's description is never
+    stored (only its length); exclusions are kept as counts per reason code."""
+
+    class Method(models.TextChoices):
+        DETERMINISTIC = "DETERMINISTIC", "Deterministic ranking"
+        AI_RERANK = "AI_RERANK", "AI re-ranking of eligible candidates"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    requested_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="+"
+    )
+    country = models.ForeignKey("jurisdictions.Country", on_delete=models.PROTECT, related_name="+")
+    matter_jurisdiction = models.ForeignKey(
+        "jurisdictions.Jurisdiction", on_delete=models.PROTECT, related_name="+"
+    )
+    city = models.ForeignKey(
+        "jurisdictions.City", on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    practice_area = models.ForeignKey(
+        PracticeArea, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    practice_area_was_suggested = models.BooleanField(default=False)
+    language = models.CharField(max_length=8, blank=True)
+    consultation = models.CharField(max_length=16, blank=True)
+    description_chars = models.PositiveIntegerField(default=0)
+    other_parties_count = models.PositiveSmallIntegerField(default=0)
+    candidates_considered = models.PositiveIntegerField(default=0)
+    exclusions = models.JSONField(default=dict, blank=True)
+    method = models.CharField(max_length=16, choices=Method.choices, default=Method.DETERMINISTIC)
+    model = models.CharField(max_length=64, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+
+class MatchResult(models.Model):
+    request = models.ForeignKey(MatchRequest, on_delete=models.CASCADE, related_name="results")
+    legal_professional = models.ForeignKey(
+        LegalProfessional, on_delete=models.CASCADE, related_name="+"
+    )
+    rank = models.PositiveSmallIntegerField()
+    score = models.DecimalField(max_digits=6, decimal_places=2)
+    reasons = models.JSONField(default=list, blank=True)
+
+    class Meta:
+        ordering = ["rank"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["request", "legal_professional"], name="unique_match_row"
+            )
+        ]

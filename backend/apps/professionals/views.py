@@ -32,6 +32,7 @@ from .serializers import (
     FirmSerializer,
     LegalProfessionalCreateSerializer,
     LegalProfessionalSerializer,
+    MatchRequestSerializer,
     OfficeSerializer,
     OfficeWriteSerializer,
     PracticeAreaSelectionSerializer,
@@ -870,3 +871,91 @@ class MyServiceAreaDetailView(APIView):
             return Response({"detail": "Service area not found."}, status=status.HTTP_404_NOT_FOUND)
         area.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+# --- matching ---------------------------------------------------------------------------------
+
+
+class MatchThrottle(UserRateThrottle):
+    scope = "professional_match"
+    rate = "20/hour"
+
+
+class MatchView(APIView):
+    """POST: eligible, ranked professionals for a described matter (see matching.py).
+
+    Authenticated (clients describe their situation; requests are audited without storing the
+    description). Results never include anyone who failed the eligibility gate."""
+
+    permission_classes = [permissions.IsAuthenticated]
+    throttle_classes = [MatchThrottle]
+
+    def post(self, request):
+        from .matching import MatchInput, run_match, validate_matter_jurisdiction
+
+        serializer = MatchRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        country = Country.objects.filter(code=data["country"].upper(), is_active=True).first()
+        matter = Jurisdiction.objects.filter(code=data["matter_jurisdiction"].upper()).first()
+        if country is None or matter is None or not validate_matter_jurisdiction(country, matter):
+            return Response(
+                {"detail": "Choose the country and the jurisdiction that governs your matter."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        city = None
+        if data.get("city_id"):
+            city = (
+                City.objects.filter(id=data["city_id"], country=country)
+                .select_related("division")
+                .first()
+            )
+            if city is None:
+                return Response({"detail": "Unknown city."}, status=status.HTTP_400_BAD_REQUEST)
+        area = None
+        if data.get("practice_area"):
+            area = PracticeArea.objects.filter(code=data["practice_area"], is_active=True).first()
+            if area is None:
+                return Response(
+                    {"detail": "Unknown practice area."}, status=status.HTTP_400_BAD_REQUEST
+                )
+        language = request_language_code(request)
+        match_request, candidates = run_match(
+            data=MatchInput(
+                country=country,
+                matter_jurisdiction=matter,
+                description=data["description"],
+                practice_area=area,
+                city=city,
+                language=(data["language"] or "").lower(),
+                consultation=data["consultation"],
+                other_parties=[name.strip() for name in data["other_parties"] if name.strip()],
+                reader_language=language,
+            ),
+            user=request.user,
+        )
+        context = {"language": language, "terminology": area_terminology()}
+        return Response(
+            {
+                "request_id": str(match_request.id),
+                "practice_area": match_request.practice_area.code
+                if match_request.practice_area
+                else None,
+                "practice_area_was_suggested": match_request.practice_area_was_suggested,
+                "method": match_request.method,
+                "candidates_considered": match_request.candidates_considered,
+                "exclusions": match_request.exclusions,
+                "results": [
+                    {
+                        "rank": index + 1,
+                        "score": round(candidate.score, 2),
+                        "reasons": candidate.reasons,
+                        "ai_explanation": candidate.ai_explanation,
+                        "professional": PublicProfessionalSerializer(
+                            candidate.profile, context=context
+                        ).data,
+                    }
+                    for index, candidate in enumerate(candidates)
+                ],
+            }
+        )

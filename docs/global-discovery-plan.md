@@ -271,3 +271,38 @@ Backend: 240 tests pass (6 new); frontend checks and build pass. Not verified in
   country to the directory.
 
 **Next:** G5, matching (eligibility layer, ranking and audit).
+
+## 15. Progress — phase G5: lawyer matching (2026-12-05)
+
+Backend: 253 tests pass (13 new), ruff + mypy + migration check clean; frontend checks and
+build pass. Not verified in a browser.
+
+- `POST professionals/match/` (signed-in, 20/hour) — `apps/professionals/matching.py`.
+- **Layer A, eligibility (deterministic, never overridden):** the professional must be listed,
+  their firm active and in an open country, offer the practice area, and have a professional
+  type allowed in the country. They must hold a VERIFIED, unexpired credential covering the
+  matter's jurisdiction:
+  - `Country.licensing_scope` NATIONAL (default): a national admission covers the whole country.
+  - SUBNATIONAL (US, CA): a state or provincial admission covers only that jurisdiction.
+  - A federal matter accepts any state admission, flagged "court admission not verified".
+  They must also be able to offer the requested consultation type and pass a name-based
+  conflict check against the parties the client lists. Exclusions are returned and audited as
+  counts per reason; the firm that failed the conflict check is never named.
+- **Layer B, ranking:** a transparent score with a reason code per point (main area, language,
+  same city / region / service area, online booking, video/phone, experience). In
+  `AI_PROVIDER_MODE=anthropic`, Claude may re-order the top 10 and add a one-sentence note.
+  The schema enum is the eligible ids, output is re-validated, and any error falls back to the
+  deterministic order.
+- If no practice area is given, it is suggested from the description by the local triage rules
+  (no paid call).
+- **Audit:** `MatchRequest` / `MatchResult` store the settings, counts, ranks and reasons. The
+  description is not stored (only its length).
+- **UI:** `/match` (also in the public navigation) takes the country, the governing
+  jurisdiction (asked separately from location), city, issue, language, consultation type and
+  other parties. It shows a no-relationship notice, results with "why recommended", an
+  optional AI note and the exclusion summary, all in en/fr/es.
+- **Dev data:** demo credentials were linked to their jurisdictions so matching returns demo
+  results.
+
+**Next:** G6, jurisdiction-aware intake templates and the matter jurisdiction on inquiries and
+bookings.

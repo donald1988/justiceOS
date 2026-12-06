@@ -11,6 +11,7 @@ import type { MessageKey } from "@/lib/i18n";
 
 const NAV: { href: string; label: MessageKey }[] = [
   { href: "/directory", label: "pub.nav.findLawyer" },
+  { href: "/match", label: "match.nav" },
   { href: "/services", label: "pub.nav.services" },
   { href: "/pricing", label: "pub.nav.professionals" },
 ];

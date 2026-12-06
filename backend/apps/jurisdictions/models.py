@@ -107,10 +107,21 @@ class Country(models.Model):
     bar_authority = models.CharField(
         max_length=255, blank=True, help_text="Who licenses lawyers (bar, law society, ...)."
     )
+
     # Geographic search configuration (data, not code — see docs/global-discovery-plan.md).
     # `search_levels`: division levels the search UI shows before the city, e.g. ["STATE"] (US),
     # ["DEPARTMENT"] (FR), ["PROVINCE"] (CA), [] (CM: direct city). The full administrative tree
     # (`division_levels`, outermost first) is stored even when the UI skips levels.
+    class LicensingScope(models.TextChoices):
+        # One admission is valid nationwide (FR, CM, most civil-law countries).
+        NATIONAL = "NATIONAL", "National admission"
+        # Admission is per state/province; a credential only covers its own jurisdiction
+        # (US states, Canadian provinces).
+        SUBNATIONAL = "SUBNATIONAL", "State / provincial admission"
+
+    licensing_scope = models.CharField(
+        max_length=16, choices=LicensingScope.choices, default=LicensingScope.NATIONAL
+    )
     search_levels = models.JSONField(default=list, blank=True)
     division_levels = models.JSONField(default=list, blank=True)
     is_active = models.BooleanField(default=True)

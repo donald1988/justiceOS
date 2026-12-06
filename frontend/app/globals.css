@@ -465,3 +465,17 @@ select.text-input { appearance:auto; cursor:pointer; }
 
 .services-country { max-width:420px; }
 .services-country .location-picker { grid-template-columns:1fr; }
+
+/* Matching */
+.match-form { display:grid; gap:6px; max-width:720px; margin-top:12px; }
+.match-form .field-label svg { vertical-align:-2px; }
+.match-results { margin-top:32px; }
+.match-exclusions { margin:8px 0 16px; color:var(--muted); font-size:13px; }
+.match-exclusions summary { cursor:pointer; }
+.match-exclusions ul { margin:6px 0 0; padding-left:20px; }
+.match-reasons { display:grid; gap:3px; margin:0; padding:0; list-style:none; font-size:13px; }
+.match-reasons li { display:flex; gap:6px; align-items:flex-start; color:#176b47; }
+.match-reasons li svg { flex:0 0 auto; margin-top:2px; }
+.match-reasons li.caution { color:#7a5416; }
+.match-ai { margin:8px 0 0; padding:8px 10px; border-radius:6px; background:#f7f4fc; color:#33424c; font-size:12px; }
+.verified-icon { color:var(--green); }

@@ -572,3 +572,20 @@ class FirmSerializer(serializers.Serializer):
 
     def get_accepts_online_booking(self, firm) -> bool:
         return self._extras(firm).get("bookable", False)
+
+
+class MatchRequestSerializer(serializers.Serializer):
+    country = serializers.CharField(max_length=2)
+    matter_jurisdiction = serializers.CharField(max_length=16)
+    city_id = serializers.UUIDField(required=False, allow_null=True)
+    practice_area = serializers.CharField(max_length=64, required=False, allow_blank=True)
+    description = serializers.CharField(
+        max_length=2000, required=False, allow_blank=True, default=""
+    )
+    language = serializers.CharField(max_length=8, required=False, allow_blank=True, default="")
+    consultation = serializers.ChoiceField(
+        choices=["", "in_person", "virtual"], required=False, default=""
+    )
+    other_parties = serializers.ListField(
+        child=serializers.CharField(max_length=255), required=False, max_length=10, default=list
+    )
