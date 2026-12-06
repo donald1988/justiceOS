@@ -10,6 +10,7 @@ import { KeyRound, Plus } from "lucide-react";
 import { apiRequest, ApiError } from "@/lib/api-client";
 import { flagEmoji, useI18n } from "@/lib/i18n";
 import { useCountries, useLanguages } from "@/lib/reference";
+import AddClientFromCode from "@/components/add-client-from-code";
 import ClientAccounts from "@/components/client-accounts";
 import type { Client } from "@/lib/types";
 
@@ -111,6 +112,8 @@ export default function ClientsPage() {
           </div>
         </section>
 
+        <div className="clients-side">
+        <AddClientFromCode />
         <section className="panel calendar-panel">
           <div className="panel-heading">
             <h2>{t("clients.new")}</h2>
@@ -164,6 +167,7 @@ export default function ClientsPage() {
             </button>
           </form>
         </section>
+        </div>
       </section>
     </>
   );

@@ -20,7 +20,7 @@ from apps.common.emails import send_email
 from apps.organizations.models import OrganizationMembership
 
 from .models import Client, ClientConnectCode, ClientPortalAccess
-from .services import grant_portal_access
+from .services import create_client, grant_portal_access
 
 # No 0/O, 1/I/L: codes are read aloud and typed by hand.
 ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
@@ -82,9 +82,10 @@ def _account_for_code(code: str):
     return row.user if row else None
 
 
-def _check_can_connect(*, client: Client, user) -> None:
+def _check_can_connect(*, client: Client | None = None, user, organization_id=None) -> None:
+    organization_id = organization_id or (client.organization_id if client else None)
     if OrganizationMembership.objects.filter(
-        organization_id=client.organization_id, user=user, is_active=True
+        organization_id=organization_id, user=user, is_active=True
     ).exists():
         # A colleague's account as a "client" of their own firm would blur who sees what.
         raise ValidationError("This account belongs to a member of your organization.")
@@ -159,3 +160,60 @@ def disconnect_client_account(*, access: ClientPortalAccess, disconnected_by) ->
         actor_id=disconnected_by.id,
         metadata={"by_client": disconnected_by.id == access.user_id},
     )
+
+
+def _display_name(user) -> str:
+    return f"{user.first_name} {user.last_name}".strip()
+
+
+def _connected_client(*, organization, user) -> Client | None:
+    return (
+        Client.objects.filter(
+            organization=organization, portal_accesses__user=user, portal_accesses__is_active=True
+        )
+        .distinct()
+        .first()
+    )
+
+
+def preview_new_client(*, organization, code: str) -> dict:
+    """Who the code belongs to before creating a client file from it, and whether this firm
+    already has a client file connected to that account."""
+    user = _account_for_code(code)
+    if user is None:
+        raise ValidationError(INVALID_CODE)
+    _check_can_connect(user=user, organization_id=organization.id)
+    existing = _connected_client(organization=organization, user=user)
+    return {
+        "name": _display_name(user) or mask_email(user.email),
+        "email": mask_email(user.email),
+        "existing_client": (
+            {"id": str(existing.id), "display_name": existing.display_name} if existing else None
+        ),
+    }
+
+
+@transaction.atomic
+def add_client_from_code(*, organization, code: str, created_by) -> tuple[Client, bool]:
+    """Creates a client file from the account the code belongs to (name, email, country and
+    language from their profile) and connects it. Returns (client, created); when this firm is
+    already connected to that account, the existing client file is returned instead."""
+    user = _account_for_code(code)
+    if user is None:
+        raise ValidationError(INVALID_CODE)
+    _check_can_connect(user=user, organization_id=organization.id)
+    existing = _connected_client(organization=organization, user=user)
+    if existing:
+        return existing, False
+    profile = getattr(user, "profile", None)
+    client = create_client(
+        organization=organization,
+        created_by=created_by,
+        display_name=_display_name(user) or user.email,
+        # Sharing the code is the client's consent to this firm having their contact email.
+        primary_email=user.email,
+        country=(profile.country_id or "") if profile else "",
+        preferred_language=(profile.language.code if profile and profile.language_id else ""),
+    )
+    connect_client_account(client=client, code=code, connected_by=created_by)
+    return client, True

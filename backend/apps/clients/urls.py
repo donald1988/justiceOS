@@ -5,6 +5,7 @@ from .views import (
     ClientAccountPreviewView,
     ClientAccountsView,
     ClientDetailView,
+    ClientFromCodeView,
     ClientListCreateView,
     ClientPortalInvitationAcceptView,
     ClientPortalInviteView,
@@ -12,6 +13,7 @@ from .views import (
 
 urlpatterns = [
     path("", ClientListCreateView.as_view(), name="client-list-create"),
+    path("from-code/", ClientFromCodeView.as_view(), name="client-from-code"),
     path("<uuid:client_id>/", ClientDetailView.as_view(), name="client-detail"),
     path("<uuid:client_id>/accounts/", ClientAccountsView.as_view(), name="client-accounts"),
     path(

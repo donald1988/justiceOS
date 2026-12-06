@@ -7,7 +7,13 @@ from rest_framework.views import APIView
 from apps.organizations.models import OrganizationMembership
 from apps.organizations.policies import has_permission
 
-from .connect import connect_client_account, disconnect_client_account, preview_account
+from .connect import (
+    add_client_from_code,
+    connect_client_account,
+    disconnect_client_account,
+    preview_account,
+    preview_new_client,
+)
 from .models import Client, ClientPortalAccess
 from .serializers import (
     ClientCreateSerializer,
@@ -217,3 +223,34 @@ class ClientAccountDetailView(APIView):
             return Response({"detail": "Account not found."}, status=status.HTTP_404_NOT_FOUND)
         disconnect_client_account(access=access, disconnected_by=request.user)
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class ClientFromCodeView(APIView):
+    """POST {code}: preview whose account it is. POST {code, confirm: true}: create the client
+    file from that account and connect it (or return the one already connected)."""
+
+    permission_classes = [permissions.IsAuthenticated]
+    throttle_classes = [ConnectCodeThrottle]
+
+    def post(self, request):
+        membership = _active_membership(request)
+        if membership is None or not all(
+            has_permission(membership=membership, permission_code=code)
+            for code in ("client.create", "client.portal_invite")
+        ):
+            return Response({"detail": "Client access denied."}, status=status.HTTP_403_FORBIDDEN)
+        code = str(request.data.get("code", ""))
+        try:
+            if request.data.get("confirm") is not True:
+                return Response(preview_new_client(organization=membership.organization, code=code))
+            client, created = add_client_from_code(
+                organization=membership.organization, code=code, created_by=request.user
+            )
+        except ValidationError as validation_error:
+            return Response(
+                {"detail": validation_error.messages[0]}, status=status.HTTP_400_BAD_REQUEST
+            )
+        return Response(
+            {**ClientSerializer(client).data, "created": created},
+            status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
+        )

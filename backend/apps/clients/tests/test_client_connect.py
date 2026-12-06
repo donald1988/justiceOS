@@ -150,3 +150,47 @@ def test_client_or_firm_can_disconnect(firm) -> None:
         api.delete(reverse("client-account-detail", args=[client.id, access.id])).status_code == 204
     )
     assert api.get(reverse("client-accounts", args=[client.id])).json() == []
+
+
+@pytest.mark.django_db
+def test_firm_adds_a_client_straight_from_the_code(firm) -> None:
+    owner, result, _client, api = firm
+    dana = _person("dana@example.test")
+    from apps.accounts.services import get_or_create_profile
+    from apps.jurisdictions.models import Country, Language
+
+    profile = get_or_create_profile(dana)
+    profile.country = Country.objects.get(code="FR")
+    profile.language = Language.objects.get(code="fr")
+    profile.save()
+    code = get_connect_code(dana).code
+    url = reverse("client-from-code")
+
+    preview = api.post(url, {"code": code}, format="json").json()
+    assert preview["name"] == "Dana Client" and preview["existing_client"] is None
+
+    response = api.post(url, {"code": code, "confirm": True}, format="json")
+    assert response.status_code == 201
+    body = response.json()
+    assert body["display_name"] == "Dana Client" and body["created"] is True
+    assert body["primary_email"] == "dana@example.test"
+    assert body["country"] == "FR" and body["preferred_language"] == "fr"
+    connected = ClientPortalAccess.objects.filter(client_id=body["id"], user=dana, is_active=True)
+    assert connected.exists()
+
+    # With the new code, the firm is told it already has this client: no duplicate file.
+    again = get_connect_code(dana).code
+    existing = api.post(url, {"code": again}, format="json").json()["existing_client"]
+    assert existing["id"] == body["id"]
+    repeat = api.post(url, {"code": again, "confirm": True}, format="json")
+    assert repeat.status_code == 200 and repeat.json()["id"] == body["id"]
+
+
+@pytest.mark.django_db
+def test_adding_from_an_unknown_code_creates_nothing(firm) -> None:
+    _owner, result, _client, api = firm
+    before = result.organization.clients.count()
+    body = {"code": "AAAA-BBBB", "confirm": True}
+    response = api.post(reverse("client-from-code"), body, format="json")
+    assert response.status_code == 400
+    assert result.organization.clients.count() == before
