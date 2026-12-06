@@ -7,6 +7,7 @@ import { Ban, Plus, Receipt, Send, Trash2, Wallet, X } from "lucide-react";
 import { apiRequest, ApiError, formatApiErrorDetail } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n";
 import { currencyExponent, formatMoney, parseMoney } from "@/lib/money";
+import NoClientsHint from "@/components/no-clients-hint";
 import { useMemberships } from "@/lib/session";
 import type { Client, Invoice, InvoiceStatus, Matter, Paginated, PaymentMethod } from "@/lib/types";
 
@@ -223,6 +224,7 @@ function InvoiceComposer({ onCreated }: { onCreated: (id: string) => Promise<voi
             <option key={client.id} value={client.id}>{client.display_name}</option>
           ))}
         </select>
+        <NoClientsHint show={clientsQuery.isSuccess && clientsQuery.data.length === 0} />
 
         <label className="field-label" htmlFor="inv-matter">{t("bill.matter")}</label>
         <select className="text-input" disabled={!clientId} id="inv-matter" onChange={(event) => setMatterId(event.target.value)} value={matterId}>

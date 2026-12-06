@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+
+import NoClientsHint from "@/components/no-clients-hint";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -117,6 +119,7 @@ export default function MattersPage() {
                 </option>
               ))}
             </select>
+            <NoClientsHint show={clientsQuery.isSuccess && clientsQuery.data.length === 0} />
             {errors.client_id && <p className="field-error">{errors.client_id.message}</p>}
 
             <label className="field-label" htmlFor="matter_type">
