@@ -51,6 +51,8 @@ from .services import (
     ConflictsFoundError,
     accept_directory_inquiry,
     add_service_area,
+    area_name,
+    area_terminology,
     create_directory_inquiry,
     create_legal_professional,
     decline_directory_inquiry,
@@ -61,6 +63,7 @@ from .services import (
     set_practice_areas,
     set_professional_offices,
     submit_credential,
+    unavailable_area_ids,
     update_firm_public_profile,
     update_preferences,
     update_professional_type,
@@ -116,23 +119,44 @@ class PracticeAreaListView(APIView):
     permission_classes = [permissions.AllowAny]
 
     def get(self, request):
-        areas = PracticeArea.objects.filter(is_active=True)
-        serializer = PracticeAreaSerializer(
-            areas, many=True, context={"language": request_language_code(request)}
-        )
-        return Response(serializer.data)
+        """`?country=CM` hides areas not offered there and uses the country's local terms."""
+        context = _area_context(request)
+        areas = PracticeArea.objects.filter(is_active=True).exclude(id__in=_unavailable(context))
+        return Response(PracticeAreaSerializer(areas, many=True, context=context).data)
 
 
-def _services_queryset():
-    listed = models.Count(
-        "professional_links__legal_professional",
-        filter=models.Q(
-            professional_links__legal_professional__is_public_listed=True,
-            professional_links__legal_professional__organization__is_active=True,
-        ),
-        distinct=True,
+def _area_context(request) -> dict:
+    country = (request.query_params.get("country") or "").upper()[:2]
+    return {
+        "language": request_language_code(request),
+        "country": country if Country.objects.filter(code=country).exists() else "",
+        "terminology": area_terminology(),
+    }
+
+
+def _unavailable(context) -> list:
+    if not context["country"]:
+        return []
+    return unavailable_area_ids(context["country"], context["terminology"])
+
+
+def _services_queryset(context=None):
+    listed_filter = models.Q(
+        professional_links__legal_professional__is_public_listed=True,
+        professional_links__legal_professional__organization__is_active=True,
     )
-    return PracticeArea.objects.filter(is_active=True).annotate(listed_professionals=listed)
+    queryset = PracticeArea.objects.filter(is_active=True)
+    if context and context["country"]:
+        # Count professionals based in, or offering services in, the selected country.
+        country = context["country"]
+        listed_filter &= models.Q(
+            professional_links__legal_professional__organization__country_id=country
+        ) | models.Q(professional_links__legal_professional__service_areas__country_id=country)
+        queryset = queryset.exclude(id__in=_unavailable(context))
+    listed = models.Count(
+        "professional_links__legal_professional", filter=listed_filter, distinct=True
+    )
+    return queryset.annotate(listed_professionals=listed)
 
 
 class ServiceGuideListView(APIView):
@@ -142,9 +166,8 @@ class ServiceGuideListView(APIView):
     permission_classes = [permissions.AllowAny]
 
     def get(self, request):
-        serializer = ServiceGuideSerializer(
-            _services_queryset(), many=True, context={"language": request_language_code(request)}
-        )
+        context = _area_context(request)
+        serializer = ServiceGuideSerializer(_services_queryset(context), many=True, context=context)
         return Response(serializer.data)
 
 
@@ -152,13 +175,11 @@ class ServiceGuideDetailView(APIView):
     permission_classes = [permissions.AllowAny]
 
     def get(self, request, code):
-        area = _services_queryset().filter(code=code.upper()).first()
+        context = _area_context(request)
+        area = _services_queryset(context).filter(code=code.upper()).first()
         if area is None:
             return Response({"detail": "Service not found."}, status=status.HTTP_404_NOT_FOUND)
-        serializer = ServiceGuideSerializer(
-            area, context={"language": request_language_code(request)}
-        )
-        return Response(serializer.data)
+        return Response(ServiceGuideSerializer(area, context=context).data)
 
 
 class MyProfessionalProfileView(APIView):
@@ -348,7 +369,12 @@ class PublicDirectoryListView(APIView):
         page = paginator.paginate_queryset(profiles, request, view=self)
         return paginator.get_paginated_response(
             PublicProfessionalSerializer(
-                page, many=True, context={"language": request_language_code(request)}
+                page,
+                many=True,
+                context={
+                    "language": request_language_code(request),
+                    "terminology": area_terminology(),
+                },
             ).data
         )
 
@@ -588,7 +614,7 @@ class DirectoryInquiryTriageView(APIView):
 # --- law firms (public) -----------------------------------------------------------------------
 
 
-def _firm_extras(firm_ids) -> dict:
+def _firm_extras(firm_ids, *, language: str = "en", terminology: dict | None = None) -> dict:
     """Aggregates over each firm's *publicly listed* professionals only."""
     extras: dict = {}
     listed = search_professionals({}).filter(organization_id__in=list(firm_ids))
@@ -607,8 +633,14 @@ def _firm_extras(firm_ids) -> dict:
         entry["verified"] += int(bool(profile.has_verified_credential))
         entry["bookable"] = entry["bookable"] or bool(profile.accepts_online_booking)
         for link in profile.practice_areas.all():
-            if link.practice_area.display_name not in entry["practice_areas"]:
-                entry["practice_areas"].append(link.practice_area.display_name)
+            name = area_name(
+                link.practice_area,
+                language=language,
+                country_code=profile.organization.country_id,
+                terminology=terminology or {},
+            )
+            if name not in entry["practice_areas"]:
+                entry["practice_areas"].append(name)
         for language in profile.spoken_languages.all():
             if language.code not in entry["languages"]:
                 entry["languages"].append(language.code)
@@ -623,9 +655,13 @@ class FirmListView(APIView):
     def get(self, request):
         paginator = DirectoryPagination()
         page = paginator.paginate_queryset(search_firms(request.query_params), request, view=self)
+        language, terminology = request_language_code(request), area_terminology()
         context = {
-            "language": request_language_code(request),
-            "extras": _firm_extras(firm.id for firm in page),
+            "language": language,
+            "terminology": terminology,
+            "extras": _firm_extras(
+                (firm.id for firm in page), language=language, terminology=terminology
+            ),
         }
         return paginator.get_paginated_response(
             FirmSerializer(page, many=True, context=context).data
@@ -639,13 +675,12 @@ class FirmDetailView(APIView):
         firm = firm_public_profile(firm_id)
         if firm is None:
             return Response({"detail": "Firm not found."}, status=status.HTTP_404_NOT_FOUND)
-        language = request_language_code(request)
-        data = FirmSerializer(
-            firm, context={"language": language, "extras": _firm_extras([firm.id])}
-        ).data
+        language, terminology = request_language_code(request), area_terminology()
+        extras = _firm_extras([firm.id], language=language, terminology=terminology)
+        data = FirmSerializer(firm, context={"language": language, "extras": extras}).data
         team = search_professionals({}).filter(organization_id=firm.id)
         data["team"] = PublicProfessionalSerializer(
-            team, many=True, context={"language": language}
+            team, many=True, context={"language": language, "terminology": terminology}
         ).data
         return Response(data)
 

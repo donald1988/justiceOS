@@ -649,3 +649,39 @@ def update_firm_public_profile(*, organization, actor, **fields):
             actor_id=actor.id,
         )
     return organization
+
+
+# --- country-aware legal services -------------------------------------------------------------
+
+
+def area_terminology() -> dict:
+    """{(country_code, practice_area_id): {"is_available": bool, "local_names": {...}}}.
+    Small reference table; load once per request and pass through serializer context."""
+    from .models import PracticeAreaCountry
+
+    return {
+        (row.country_id, row.practice_area_id): {
+            "is_available": row.is_available,
+            "local_names": row.local_names or {},
+        }
+        for row in PracticeAreaCountry.objects.all()
+    }
+
+
+def area_name(area, *, language: str, country_code: str | None, terminology: dict) -> str:
+    """Country's local term in the reader's language → generic translation → English."""
+    from apps.jurisdictions.services import localized_name
+
+    if country_code:
+        local = terminology.get((country_code, area.id), {}).get("local_names", {})
+        if local.get(language):
+            return local[language]
+    return localized_name(area, language)
+
+
+def unavailable_area_ids(country_code: str, terminology: dict) -> list:
+    return [
+        area_id
+        for (code, area_id), row in terminology.items()
+        if code == country_code and not row["is_available"]
+    ]

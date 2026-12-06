@@ -159,7 +159,14 @@ function DivisionSelect({
  * Country → (configured divisions) → city, bound to the shared search context. The levels come
  * from the country's `search_levels` (US: State, FR: Département, CA: Province, CM: none).
  */
-export default function LocationPicker({ showCountry = true }: { showCountry?: boolean }) {
+export default function LocationPicker({
+  showCountry = true,
+  countryOnly = false,
+}: {
+  showCountry?: boolean;
+  /** Only the country select (e.g. Legal Services, where location below country is irrelevant). */
+  countryOnly?: boolean;
+}) {
   const { t, countryName, language } = useI18n();
   const { context, dispatch } = useSearchContext();
   const countriesQuery = useCountries();
@@ -195,6 +202,7 @@ export default function LocationPicker({ showCountry = true }: { showCountry?: b
         </span>
       )}
       {context.country &&
+        !countryOnly &&
         levels.map((level, index) => (
           <DivisionSelect
             country={context.country}
@@ -205,7 +213,7 @@ export default function LocationPicker({ showCountry = true }: { showCountry?: b
             value={context.divisions[level] ?? context.divisions.PENDING ?? ""}
           />
         ))}
-      {context.country && (
+      {context.country && !countryOnly && (
         <CityCombobox
           country={context.country}
           division={division || context.divisions.PENDING || ""}

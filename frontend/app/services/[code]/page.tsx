@@ -8,28 +8,33 @@ import { ArrowLeft, ArrowRight, BadgeCheck, CheckSquare, MapPin } from "lucide-r
 import { apiRequest, ApiError } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n";
 import { PublicFooter, PublicHeader } from "@/components/public-chrome";
+import { useSearchContext } from "@/lib/search-context";
 import type { Paginated, PublicProfessional, ServiceGuide } from "@/lib/types";
 
 export default function ServiceDetailPage() {
   const { code } = useParams<{ code: string }>();
-  const { t } = useI18n();
+  const { t, language, countryName } = useI18n();
+  const { context } = useSearchContext();
+  const country = context.country;
   const areaCode = code.toUpperCase();
+  const countryParam = country ? `country=${country}` : "";
 
   const serviceQuery = useQuery({
-    queryKey: ["service-guide", areaCode],
-    queryFn: () => apiRequest<ServiceGuide>(`/api/v1/professionals/services/${areaCode}/`),
+    queryKey: ["service-guide", areaCode, country, language],
+    queryFn: () =>
+      apiRequest<ServiceGuide>(`/api/v1/professionals/services/${areaCode}/${countryParam ? `?${countryParam}` : ""}`),
     retry: (count, error) => !(error instanceof ApiError && error.status === 404) && count < 2,
   });
   const professionalsQuery = useQuery({
-    queryKey: ["service-professionals", areaCode],
+    queryKey: ["service-professionals", areaCode, country, language],
     queryFn: () =>
       apiRequest<Paginated<PublicProfessional>>(
-        `/api/v1/professionals/directory/?practice_area=${areaCode}&limit=6`
+        `/api/v1/professionals/directory/?practice_area=${areaCode}&limit=6${countryParam ? `&${countryParam}` : ""}`
       ),
   });
   const service = serviceQuery.data;
   const notFound = serviceQuery.error instanceof ApiError && serviceQuery.error.status === 404;
-  const directoryHref = `/directory?specialization=${areaCode}`;
+  const directoryHref = `/directory?specialization=${areaCode}${countryParam ? `&${countryParam}` : ""}`;
 
   return (
     <main className="landing-shell">
@@ -53,6 +58,9 @@ export default function ServiceDetailPage() {
               {t("svc.eyebrow")}
             </p>
             <h1 className="page-title">{service.display_name}</h1>
+            {country && (
+              <p className="subtle small-note">{t("svc.countryNote", { country: countryName(country) })}</p>
+            )}
             <p className="service-lead">{service.summary}</p>
 
             <div className="service-columns">
@@ -113,7 +121,7 @@ export default function ServiceDetailPage() {
                   )}
                   <Link
                     className="small-button primary"
-                    href={`/directory?specialization=${areaCode}&q=${encodeURIComponent(
+                    href={`/directory?specialization=${areaCode}${countryParam ? `&${countryParam}` : ""}&q=${encodeURIComponent(
                       professional.professional_name || professional.organization_name
                     )}`}
                   >

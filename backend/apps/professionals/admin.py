@@ -1,6 +1,12 @@
 from django.contrib import admin, messages
 
-from .models import DirectoryInquiry, LegalProfessional, ProfessionalCredential
+from .models import (
+    DirectoryInquiry,
+    LegalProfessional,
+    PracticeArea,
+    PracticeAreaCountry,
+    ProfessionalCredential,
+)
 from .services import review_credential
 
 
@@ -86,3 +92,21 @@ class DirectoryInquiryAdmin(admin.ModelAdmin):
 
     def has_add_permission(self, request):
         return False
+
+
+class PracticeAreaCountryInline(admin.TabularInline):
+    model = PracticeAreaCountry
+    extra = 0
+    fields = ("country", "is_available", "local_names", "note")
+    autocomplete_fields = ("country",)
+
+
+@admin.register(PracticeArea)
+class PracticeAreaAdmin(admin.ModelAdmin):
+    """One global taxonomy; per-country availability and local names are inlines."""
+
+    list_display = ("code", "display_name", "is_active", "sort_order")
+    list_editable = ("is_active", "sort_order")
+    search_fields = ("code", "display_name")
+    readonly_fields = ("code",)
+    inlines = (PracticeAreaCountryInline,)

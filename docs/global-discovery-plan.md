@@ -250,3 +250,24 @@ Backend: 234 tests pass (14 new), ruff + mypy + migration check clean. Frontend:
 - **Demo:** 8 demo firms got a second office.
 
 **Next:** G4, country availability and local terminology for legal services.
+
+## 14. Progress — phase G4: country-aware legal services (2026-12-05)
+
+Backend: 240 tests pass (6 new); frontend checks and build pass. Not verified in a browser.
+
+- `PracticeAreaCountry` adds per-country availability (opt-out) and local names per language
+  to the one global taxonomy. Codes never change. It is managed as an inline in the Django
+  admin under Practice areas.
+- Seeded terminology (`professionals/0018`) for US, Cameroon (fr/en, OHADA terms), France and
+  Canada (en/fr, e.g. *droit criminel*). Nothing is hidden by default.
+- Name resolution: the country's local term in the reader's language, then the generic
+  translation, then English. `practice-areas/`, `services/` and `services/<code>/` accept
+  `?country=`. Service counts include professionals based in or serving that country. Areas
+  unavailable in a country disappear from these endpoints and return 404 for that country.
+- Lawyer and firm cards show practice areas as named in the professional's country.
+- UI: every practice-area dropdown follows the relevant country (directory and home search →
+  selected country; intake → the lawyer's country; firm inquiry review → the firm's country;
+  onboarding → the chosen country). Legal Services pages have a country selector and pass the
+  country to the directory.
+
+**Next:** G5, matching (eligibility layer, ranking and audit).

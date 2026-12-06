@@ -97,6 +97,8 @@ export const publicEn = {
   "svc.browse": "Browse the directory",
   "svc.verified": "Credential verified",
   "svc.request": "Request a consultation",
+  "svc.countryNote": "Services as offered and named in {country}.",
+  "svc.globalNote": "Choose a country to see services as they are named and offered there.",
 
   // directory
   "dir.eyebrow": "Find a lawyer",
@@ -252,6 +254,8 @@ export const publicFr: Record<PublicKey, string> = {
   "svc.browse": "Parcourir l’annuaire",
   "svc.verified": "Titre vérifié",
   "svc.request": "Demander une consultation",
+  "svc.countryNote": "Services tels qu’ils sont proposés et nommés en/au {country}.",
+  "svc.globalNote": "Choisissez un pays pour voir les services tels qu’ils y sont nommés et proposés.",
 
   "dir.eyebrow": "Trouver un avocat",
   "dir.title": "Recherchez des cabinets et des avocats sur JusticeOS.",
@@ -404,6 +408,8 @@ export const publicEs: Record<PublicKey, string> = {
   "svc.browse": "Explorar el directorio",
   "svc.verified": "Credencial verificada",
   "svc.request": "Solicitar una consulta",
+  "svc.countryNote": "Servicios tal como se ofrecen y denominan en {country}.",
+  "svc.globalNote": "Elija un país para ver los servicios tal como se denominan y ofrecen allí.",
 
   "dir.eyebrow": "Buscar abogado",
   "dir.title": "Busque despachos y abogados en JusticeOS.",

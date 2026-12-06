@@ -390,3 +390,31 @@ class ServiceArea(models.Model):
     class Meta:
         ordering = ["created_at"]
         indexes = [models.Index(fields=["country", "division"])]
+
+
+class PracticeAreaCountry(models.Model):
+    """Country-specific availability and terminology for the single global taxonomy.
+
+    Opt-out: an area without a row is available in every country under its generic name.
+    `local_names` ({"fr": "Droit foncier", "en": "Land law"}) override the name shown in that
+    country, per language. Codes never change, so filters and saved searches keep working."""
+
+    practice_area = models.ForeignKey(
+        PracticeArea, on_delete=models.CASCADE, related_name="country_settings"
+    )
+    country = models.ForeignKey(
+        "jurisdictions.Country", on_delete=models.CASCADE, related_name="practice_area_settings"
+    )
+    is_available = models.BooleanField(default=True)
+    local_names = models.JSONField(default=dict, blank=True)
+    note = models.CharField(
+        max_length=255, blank=True, help_text="Internal: why this differs (e.g. OHADA scope)."
+    )
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["practice_area", "country"], name="unique_practice_area_country"
+            )
+        ]
+        indexes = [models.Index(fields=["country", "is_available"])]

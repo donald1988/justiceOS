@@ -81,8 +81,11 @@ export default function OnboardingPage() {
     enabled: step === "practice" && !!countryCode,
   });
   const practiceAreasQuery = useQuery({
-    queryKey: ["practice-areas", language],
-    queryFn: () => apiRequest<PracticeArea[]>("/api/v1/professionals/practice-areas/"),
+    queryKey: ["practice-areas", countryCode, language],
+    queryFn: () =>
+      apiRequest<PracticeArea[]>(
+        `/api/v1/professionals/practice-areas/${countryCode ? `?country=${countryCode}` : ""}`
+      ),
     enabled: step === "areas",
   });
 

@@ -28,13 +28,13 @@ import type {
   Firm,
   Jurisdiction,
   Paginated,
-  PracticeArea,
   ProfessionalType,
   PublicProfessional,
 } from "@/lib/types";
 import { PublicFooter, PublicHeader } from "@/components/public-chrome";
 import LocationPicker from "@/components/location-picker";
 import { useCountry } from "@/lib/geo";
+import { usePracticeAreas } from "@/lib/reference";
 import { useSearchContext } from "@/lib/search-context";
 import { useHydrated } from "@/lib/use-hydrated";
 import { deepestDivision, fromSearchParams, toSearchParams } from "@/lib/search-context-logic";
@@ -265,6 +265,7 @@ function DirectoryCard({
       {isOpen && !sent && isAuthenticated && (() => {
         const intake = (
           <IntakeForm
+            country={professional.country ?? ""}
             defaultName={defaultName}
             defaultPracticeArea={practiceArea}
             onSent={() => setSent(true)}
@@ -383,10 +384,7 @@ function DirectoryPageContent() {
   // Typing stays responsive; the search request follows the deferred value.
   const deferredQuery = useDeferredValue(query.trim());
 
-  const practiceAreasQuery = useQuery({
-    queryKey: ["public-practice-areas"],
-    queryFn: () => apiRequest<PracticeArea[]>("/api/v1/professionals/practice-areas/"),
-  });
+  const practiceAreasQuery = usePracticeAreas(context.country);
   const jurisdictionsQuery = useQuery({
     queryKey: ["public-jurisdictions", context.country],
     queryFn: () => apiRequest<Jurisdiction[]>(`/api/v1/jurisdictions/?country=${context.country}`),

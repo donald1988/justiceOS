@@ -462,3 +462,6 @@ select.text-input { appearance:auto; cursor:pointer; }
 .office-form { display:grid; gap:8px; margin-top:14px; padding:12px; border:1px dashed var(--line); border-radius:6px; }
 .office-picker { display:grid; gap:6px; margin:12px 0 0; padding:0; border:0; }
 .page-title svg { vertical-align:-3px; }
+
+.services-country { max-width:420px; }
+.services-country .location-picker { grid-template-columns:1fr; }

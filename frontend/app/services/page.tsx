@@ -7,16 +7,21 @@ import { ArrowRight, Search } from "lucide-react";
 
 import { apiRequest } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n";
+import LocationPicker from "@/components/location-picker";
 import { PublicFooter, PublicHeader } from "@/components/public-chrome";
+import { useSearchContext } from "@/lib/search-context";
 import type { ServiceGuide } from "@/lib/types";
 
 export default function ServicesPage() {
-  const { t } = useI18n();
+  const { t, language, countryName } = useI18n();
+  const { context } = useSearchContext();
+  const country = context.country;
   const [filter, setFilter] = useState("");
   const deferredFilter = useDeferredValue(filter.trim().toLowerCase());
   const servicesQuery = useQuery({
-    queryKey: ["service-guides"],
-    queryFn: () => apiRequest<ServiceGuide[]>("/api/v1/professionals/services/"),
+    queryKey: ["service-guides", country, language],
+    queryFn: () =>
+      apiRequest<ServiceGuide[]>(`/api/v1/professionals/services/${country ? `?country=${country}` : ""}`),
   });
   const services = (servicesQuery.data ?? []).filter(
     (service) =>
@@ -34,6 +39,12 @@ export default function ServicesPage() {
       <section className="landing-section">
         <p className="eyebrow">{t("svc.eyebrow")}</p>
         <h1 className="page-title">{t("svc.title")}</h1>
+        <div className="services-country">
+          <LocationPicker countryOnly />
+          <p className="subtle small-note">
+            {country ? t("svc.countryNote", { country: countryName(country) }) : t("svc.globalNote")}
+          </p>
+        </div>
         <p className="subtle">{t("svc.lead")}</p>
 
         <div className="input-group services-search">
@@ -70,7 +81,7 @@ export default function ServicesPage() {
           {servicesQuery.isSuccess && services.length === 0 && (
             <p className="empty-state">
               {t("svc.noMatch", { query: filter })}{" "}
-              <Link href="/directory">{t("svc.searchDirectory")}</Link>.
+              <Link href={country ? `/directory?country=${country}` : "/directory"}>{t("svc.searchDirectory")}</Link>.
             </p>
           )}
         </div>

@@ -1,16 +1,14 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useQuery } from "@tanstack/react-query";
 import { Search } from "lucide-react";
 
 import LocationPicker from "@/components/location-picker";
-import { apiRequest } from "@/lib/api-client";
 import { useCountry } from "@/lib/geo";
 import { useI18n } from "@/lib/i18n";
+import { usePracticeAreas } from "@/lib/reference";
 import { useSearchContext } from "@/lib/search-context";
 import { toSearchParams } from "@/lib/search-context-logic";
-import type { PracticeArea } from "@/lib/types";
 
 /** The home page's anonymous "find legal help" search: country → location → legal service.
  * It edits the shared search context, then opens the directory with the same filters. */
@@ -19,10 +17,7 @@ export default function FindALawyerWidget() {
   const { t } = useI18n();
   const { context, dispatch } = useSearchContext();
   const country = useCountry(context.country);
-  const areasQuery = useQuery({
-    queryKey: ["public-practice-areas"],
-    queryFn: () => apiRequest<PracticeArea[]>("/api/v1/professionals/practice-areas/"),
-  });
+  const areasQuery = usePracticeAreas(context.country);
 
   function handleSearch(event: React.FormEvent) {
     event.preventDefault();

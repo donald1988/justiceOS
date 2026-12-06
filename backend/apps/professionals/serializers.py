@@ -16,9 +16,24 @@ from .models import (
 
 
 class _LocalizedNameMixin:
-    """`display_name` in the request's language (context["language"]), English fallback."""
+    """`display_name` in the request's language (context["language"]), English fallback.
+    For practice areas, a country's local term wins when context has "country" and
+    "terminology" (see services.area_terminology)."""
 
     def get_display_name(self, obj) -> str:
+        language = self.context.get("language", "en")
+        if isinstance(obj, PracticeArea) and "terminology" in self.context:
+            from .services import area_name
+
+            return area_name(
+                obj,
+                language=language,
+                country_code=self.context.get("country"),
+                terminology=self.context["terminology"],
+            )
+        return localized_name(obj, language)
+
+    def get_generic_name(self, obj) -> str:
         return localized_name(obj, self.context.get("language", "en"))
 
 
@@ -37,10 +52,11 @@ class ProfessionalTypeSerializer(_LocalizedNameMixin, serializers.ModelSerialize
 
 class PracticeAreaSerializer(_LocalizedNameMixin, serializers.ModelSerializer):
     display_name = serializers.SerializerMethodField()
+    generic_name = serializers.SerializerMethodField()
 
     class Meta:
         model = PracticeArea
-        fields = ("id", "code", "display_name")
+        fields = ("id", "code", "display_name", "generic_name")
 
 
 class ServiceGuideSerializer(_LocalizedNameMixin, serializers.ModelSerializer):
@@ -48,6 +64,7 @@ class ServiceGuideSerializer(_LocalizedNameMixin, serializers.ModelSerializer):
     `listed_professionals` comes from the view's annotation."""
 
     display_name = serializers.SerializerMethodField()
+    generic_name = serializers.SerializerMethodField()
     summary = serializers.SerializerMethodField()
     typical_matters = serializers.SerializerMethodField()
     preparation_checklist = serializers.SerializerMethodField()
@@ -59,6 +76,7 @@ class ServiceGuideSerializer(_LocalizedNameMixin, serializers.ModelSerializer):
             "id",
             "code",
             "display_name",
+            "generic_name",
             "summary",
             "typical_matters",
             "preparation_checklist",
@@ -344,7 +362,20 @@ class PublicProfessionalSerializer(serializers.ModelSerializer):
         return bool(getattr(profile, "accepts_online_booking", False))
 
     def get_practice_areas(self, profile: LegalProfessional) -> list[str]:
-        return [link.practice_area.display_name for link in profile.practice_areas.all()]
+        """Names as used in the professional's country and the reader's language."""
+        from .services import area_name
+
+        language = self.context.get("language", "en")
+        terminology = self.context.get("terminology", {})
+        return [
+            area_name(
+                link.practice_area,
+                language=language,
+                country_code=profile.organization.country_id,
+                terminology=terminology,
+            )
+            for link in profile.practice_areas.all()
+        ]
 
 
 class DirectoryInquiryCreateSerializer(serializers.Serializer):

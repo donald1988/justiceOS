@@ -1,12 +1,12 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
 import { ShieldAlert } from "lucide-react";
 
 import { apiRequest, ApiError, formatApiErrorDetail } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n";
-import type { InquiryUrgency, PracticeArea } from "@/lib/types";
+import { usePracticeAreas } from "@/lib/reference";
+import type { InquiryUrgency } from "@/lib/types";
 
 type Draft = {
   name: string;
@@ -49,20 +49,20 @@ function writeDraft(professionalId: string, draft: Draft | null) {
  */
 export default function IntakeForm({
   professionalId,
+  country,
   defaultName,
   defaultPracticeArea,
   onSent,
 }: {
   professionalId: string;
+  /** The professional's country: areas are listed as offered and named there. */
+  country: string;
   defaultName: string;
   defaultPracticeArea: string;
   onSent: () => void;
 }) {
   const { t } = useI18n();
-  const practiceAreasQuery = useQuery({
-    queryKey: ["public-practice-areas"],
-    queryFn: () => apiRequest<PracticeArea[]>("/api/v1/professionals/practice-areas/"),
-  });
+  const practiceAreasQuery = usePracticeAreas(country);
   const [draft, setDraft] = useState<Draft>(() => ({
     name: defaultName,
     phone: "",

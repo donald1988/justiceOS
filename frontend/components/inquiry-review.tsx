@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
   CalendarClock,
@@ -14,21 +14,20 @@ import {
 
 import { apiRequest, ApiError, formatApiErrorDetail } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n";
+import { usePracticeAreas } from "@/lib/reference";
+import { useMemberships } from "@/lib/session";
 import type {
   ConflictHit,
   ConflictScreen,
   DirectoryInquiry,
   InquiryTriage,
-  PracticeArea,
 } from "@/lib/types";
 
 function TriagePanel({ triage }: { triage: InquiryTriage }) {
   const { t, tEnum, language } = useI18n();
-  // Localized practice-area names (the API localizes by Accept-Language).
-  const areasQuery = useQuery({
-    queryKey: ["public-practice-areas"],
-    queryFn: () => apiRequest<PracticeArea[]>("/api/v1/professionals/practice-areas/"),
-  });
+  // Practice-area names as used in the firm's country, in the reader's language.
+  const membershipsQuery = useMemberships(true);
+  const areasQuery = usePracticeAreas(membershipsQuery.data?.[0]?.organization.country ?? "");
   const areaName = triage.practice_area
     ? (areasQuery.data?.find((area) => area.code === triage.practice_area)?.display_name ??
       triage.practice_area)
