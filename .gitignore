@@ -18,7 +18,6 @@ frontend/out/
 # Environment and editor state
 .env
 .env.*
-!.env.example
 .vscode/
 
 # Coverage and logs

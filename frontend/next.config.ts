@@ -1,4 +1,11 @@
+import path from "node:path";
+
+import { loadEnvConfig } from "@next/env";
 import type { NextConfig } from "next";
+
+// The whole project shares one .env at the repository root (next to docker-compose.yml).
+// Next.js only looks inside frontend/ on its own, so load the root file first.
+loadEnvConfig(path.resolve(process.cwd(), ".."));
 
 const API_ORIGIN = process.env.API_PROXY_ORIGIN ?? "http://localhost:8000";
 

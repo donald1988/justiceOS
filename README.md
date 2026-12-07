@@ -4,7 +4,7 @@ JusticeOS is a U.S.-first, international-ready legal operating platform. This re
 
 ## Local Development
 
-1. Copy `.env.example` to `.env` and set a local `MYSQL_PASSWORD`.
+1. Create a `.env` file at the repository root (it is git-ignored) and set at least `MYSQL_PASSWORD`. This single file configures the backend, the frontend and docker compose; every other setting has a working local default, listed in `backend/config/settings/base.py`.
 2. Install Docker Desktop and start it.
 3. Run `docker compose up --build`.
 4. Visit `http://localhost:3000` for the web application, `http://localhost:8000/health/live/` for API liveness, and `http://localhost:8000/api/docs/` for OpenAPI documentation.

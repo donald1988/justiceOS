@@ -86,8 +86,10 @@ services:
     build:
       context: ./frontend
     command: npm run dev -- --hostname 0.0.0.0
+    env_file: .env
     environment:
       NEXT_TELEMETRY_DISABLED: "1"
+      API_PROXY_ORIGIN: http://backend:8000
     depends_on:
       backend:
         condition: service_started

@@ -28,7 +28,7 @@ Companion to [product-gap-analysis.md](product-gap-analysis.md) §I. This is the
 
 ## 5. Secrets management
 
-**Current state**: `python-dotenv` loads `backend/.env` in `config/settings/base.py`. `docs/deployment.md`/`docs/security.md` describe Azure Key Vault as the intended production mechanism, but no code integrates with it.
+**Current state**: `python-dotenv` loads the repository-root `.env` in `config/settings/base.py`. `docs/deployment.md`/`docs/security.md` describe Azure Key Vault as the intended production mechanism, but no code integrates with it.
 
 **Plan**: at deploy time (not in application code), resolve `DJANGO_SECRET_KEY`, `MFA_ENCRYPTION_KEY`, DB credentials, and any provider API keys from Key Vault into environment variables before the process starts (e.g. via an init container or a Key Vault CSI driver in whatever orchestrator is chosen) so application code's `os.getenv(...)` calls are unchanged.
 
