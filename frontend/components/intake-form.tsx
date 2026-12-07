@@ -49,6 +49,16 @@ function readDraft(professionalId: string): Partial<Draft> {
   }
 }
 
+/** Pre-fills the consultation request for a professional (e.g. from the matching page), so a
+ * visitor who signs in on the way finds their answers already there. */
+export function saveIntakeDraft(professionalId: string, draft: Partial<Draft>) {
+  try {
+    window.localStorage.setItem(draftKey(professionalId), JSON.stringify({ ...readDraft(professionalId), ...draft }));
+  } catch {
+    // Storage unavailable: the person simply types their message again.
+  }
+}
+
 function writeDraft(professionalId: string, draft: Draft | null) {
   try {
     if (draft) window.localStorage.setItem(draftKey(professionalId), JSON.stringify(draft));

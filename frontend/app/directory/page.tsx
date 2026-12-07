@@ -174,13 +174,20 @@ function InlineAuthForm({ onAuthenticated }: { onAuthenticated: () => void }) {
 function DirectoryCard({
   professional,
   practiceArea,
+  autoOpen = false,
 }: {
   professional: PublicProfessional;
   practiceArea: string;
+  /** Opened from "Request a consultation" on the matching page. */
+  autoOpen?: boolean;
 }) {
   const sessionQuery = useSession();
   const { t, languageName, countryName } = useI18n();
-  const [isOpen, setIsOpen] = useState(false);
+  const [isOpen, setIsOpen] = useState(autoOpen);
+  const cardRef = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (autoOpen) cardRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [autoOpen]);
   const [sent, setSent] = useState(false);
   const [preferRequest, setPreferRequest] = useState(false);
 
@@ -189,7 +196,7 @@ function DirectoryCard({
   const defaultName = user ? `${user.first_name} ${user.last_name}`.trim() : "";
 
   return (
-    <article className="feature-card">
+    <article className={autoOpen ? "feature-card highlighted" : "feature-card"} ref={cardRef}>
       <div className="directory-card-head">
         <div>
           <h3>{professional.professional_name || professional.organization_name}</h3>
@@ -403,6 +410,8 @@ function DirectoryPageContent() {
   }, [strayDivision, dispatch]);
   const [professionalType, setProfessionalType] = useState(searchParams.get("category") ?? "");
   const [query, setQuery] = useState(searchParams.get("q") ?? "");
+  // Read once: the URL is tidied up below, and the card to open arrives after that.
+  const [openId] = useState(() => searchParams.get("open"));
   const [verifiedOnly, setVerifiedOnly] = useState(searchParams.get("verified") === "1");
   const [bookableOnly, setBookableOnly] = useState(searchParams.get("bookable") === "1");
   const [consultation, setConsultation] = useState(searchParams.get("consultation") ?? "");
@@ -655,7 +664,12 @@ function DirectoryPageContent() {
           {mode === "firms"
             ? (results as Firm[]).map((firm) => <FirmCard firm={firm} key={firm.id} />)
             : (results as PublicProfessional[]).map((professional) => (
-                <DirectoryCard key={professional.id} practiceArea={practiceArea} professional={professional} />
+                <DirectoryCard
+                  autoOpen={professional.id === openId}
+                  key={professional.id}
+                  practiceArea={practiceArea}
+                  professional={professional}
+                />
               ))}
         </div>
         {directoryQuery.hasNextPage && (

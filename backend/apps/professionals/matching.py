@@ -432,7 +432,11 @@ def ai_rerank(
 
 
 @transaction.atomic
-def run_match(*, data: MatchInput, user) -> tuple[MatchRequest, list[Candidate]]:
+def run_match(
+    *, data: MatchInput, user, allow_ai: bool = True
+) -> tuple[MatchRequest, list[Candidate]]:
+    """`user` is None for a visitor who isn't signed in; `allow_ai=False` keeps the free,
+    deterministic ranking (used for anonymous searches so they can't run up AI costs)."""
     suggested = False
     if data.practice_area is None and data.description:
         data.practice_area = suggest_practice_area(data.description)
@@ -443,7 +447,8 @@ def run_match(*, data: MatchInput, user) -> tuple[MatchRequest, list[Candidate]]
     method, model_name = MatchRequest.Method.DETERMINISTIC, ""
     shortlist_size = int(weights["ai_shortlist"])
     if (
-        getattr(settings, "AI_PROVIDER_MODE", "null") == "anthropic"
+        allow_ai
+        and getattr(settings, "AI_PROVIDER_MODE", "null") == "anthropic"
         and data.description.strip()
         and len(candidates) > 1
         and shortlist_size > 1

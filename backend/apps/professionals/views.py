@@ -893,10 +893,13 @@ class MatchThrottle(UserRateThrottle):
 class MatchView(APIView):
     """POST: eligible, ranked professionals for a described matter (see matching.py).
 
-    Authenticated (clients describe their situation; requests are audited without storing the
-    description). Results never include anyone who failed the eligibility gate."""
+    Open to visitors so they can see who can handle their case before creating an account
+    (requests are audited without storing the description; the throttle is per account, or per
+    IP address for visitors). Signed-in only: the conflict check against other parties (it would
+    otherwise reveal which firms act for whom) and the AI re-ranking (cost). Results never include
+    anyone who failed the eligibility gate."""
 
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [permissions.AllowAny]
     throttle_classes = [MatchThrottle]
 
     def post(self, request):
@@ -929,6 +932,7 @@ class MatchView(APIView):
                     {"detail": "Unknown practice area."}, status=status.HTTP_400_BAD_REQUEST
                 )
         language = request_language_code(request)
+        signed_in = bool(request.user and request.user.is_authenticated)
         match_request, candidates = run_match(
             data=MatchInput(
                 country=country,
@@ -938,10 +942,13 @@ class MatchView(APIView):
                 city=city,
                 language=(data["language"] or "").lower(),
                 consultation=data["consultation"],
-                other_parties=[name.strip() for name in data["other_parties"] if name.strip()],
+                other_parties=[name.strip() for name in data["other_parties"] if name.strip()]
+                if signed_in
+                else [],
                 reader_language=language,
             ),
-            user=request.user,
+            user=request.user if signed_in else None,
+            allow_ai=signed_in,
         )
         context = {"language": language, "terminology": area_terminology()}
         return Response(
@@ -954,6 +961,8 @@ class MatchView(APIView):
                 "method": match_request.method,
                 "candidates_considered": match_request.candidates_considered,
                 "exclusions": match_request.exclusions,
+                "signed_in": signed_in,
+                "conflict_checked": signed_in and bool(data["other_parties"]),
                 "results": [
                     {
                         "rank": index + 1,

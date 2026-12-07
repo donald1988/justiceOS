@@ -227,13 +227,35 @@ def test_match_is_audited_without_storing_the_description() -> None:
 
 
 @pytest.mark.django_db
-def test_matching_requires_authentication() -> None:
+def test_visitors_can_match_without_conflict_probing_or_ai() -> None:
+    """Visitors see who can handle their case before signing up, but the conflict check
+    (which would reveal which firms act for whom) and AI re-ranking need an account."""
     from rest_framework.test import APIClient
 
-    response = APIClient().post(
-        reverse(URL), {"country": "US", "matter_jurisdiction": "US-TX"}, format="json"
+    owner, result, _p = _lawyer("conf@f.test", "Busy Firm", licensed_in="US-TX")
+    create_client(
+        organization=result.organization, created_by=owner, display_name="Harbor Rentals LLC"
     )
-    assert response.status_code in (401, 403)
+    body = {
+        "country": "US",
+        "matter_jurisdiction": "US-TX",
+        "practice_area": "FAMILY_LAW",
+        "other_parties": ["Harbor Rentals"],
+    }
+    with (
+        patch("apps.professionals.matching.ai_rerank") as rerank,
+        override_settings(AI_PROVIDER_MODE="anthropic"),
+    ):
+        response = APIClient().post(reverse(URL), {**body, "description": "x" * 40}, format="json")
+    assert response.status_code == 200
+    assert _ranked(response) == ["Busy Firm"]
+    assert response.data["signed_in"] is False and response.data["conflict_checked"] is False
+    rerank.assert_not_called()
+    assert MatchRequest.objects.get().requested_by is None
+
+    # Signed in, the same parties trigger the conflict check.
+    signed_in = _match(other_parties=["Harbor Rentals"])
+    assert _ranked(signed_in) == [] and signed_in.data["conflict_checked"] is True
 
 
 # --- AI re-ranking cannot override eligibility ------------------------------------------------

@@ -377,6 +377,7 @@ export type PublicProfessional = {
   id: string;
   organization_id: string;
   organization_name: string;
+  organization_is_firm?: boolean;
   country: string | null;
   spoken_languages: string[];
   professional_type_name: string;

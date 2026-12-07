@@ -264,6 +264,7 @@ class ProfessionalProfileUpdateSerializer(serializers.Serializer):
 class PublicProfessionalSerializer(serializers.ModelSerializer):
     organization_id = serializers.UUIDField(source="organization.id", read_only=True)
     organization_name = serializers.CharField(source="organization.name", read_only=True)
+    organization_is_firm = serializers.SerializerMethodField()
     professional_type_name = serializers.CharField(
         source="professional_type.display_name", read_only=True
     )
@@ -294,6 +295,7 @@ class PublicProfessionalSerializer(serializers.ModelSerializer):
             "professional_name",
             "organization_id",
             "organization_name",
+            "organization_is_firm",
             "country",
             "spoken_languages",
             "professional_type_name",
@@ -376,6 +378,10 @@ class PublicProfessionalSerializer(serializers.ModelSerializer):
             )
             for link in profile.practice_areas.all()
         ]
+
+    def get_organization_is_firm(self, professional) -> bool:
+        """A firm page exists only for firms, not for individual practices."""
+        return professional.organization.organization_type != "INDIVIDUAL"
 
 
 class DirectoryInquiryCreateSerializer(serializers.Serializer):

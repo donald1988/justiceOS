@@ -35,6 +35,12 @@ FIRMS = [
         "lawyer": ("Logan", "Reyes"),
         "client": ("Casey", "Morgan"),
         "matter": "Commercial lease dispute",
+        "licence": "US-TX",
+        "city": "Austin",
+        "type": "FAMILY_LAW_ATTORNEY",
+        "areas": ["FAMILY_LAW", "REAL_ESTATE"],
+        "languages": ["en", "es"],
+        "bio": "Family and property lawyer in Austin: custody, divorce, landlord-tenant.",
     },
     {
         "key": "lumiere",
@@ -46,6 +52,12 @@ FIRMS = [
         "lawyer": ("Louis", "Martin"),
         "client": ("Claire", "Dubois"),
         "matter": "Divorce par consentement mutuel",
+        "licence": "FR",
+        "city": "Paris",
+        "type": "FAMILY_LAW_ATTORNEY",
+        "areas": ["FAMILY_LAW", "ESTATE_PLANNING"],
+        "languages": ["fr", "en"],
+        "bio": "Avocat en droit de la famille et des successions à Paris.",
     },
     {
         "key": "mbeki",
@@ -57,6 +69,12 @@ FIRMS = [
         "lawyer": ("Léon", "Nkoulou"),
         "client": ("Chantal", "Ewane"),
         "matter": "Constitution d'une SARL (OHADA)",
+        "licence": "CM",
+        "city": "Douala",
+        "type": "CORPORATE_ATTORNEY",
+        "areas": ["CORPORATE", "COMMERCIAL"],
+        "languages": ["fr", "en"],
+        "bio": "Avocat d'affaires à Douala : sociétés, contrats commerciaux et droit OHADA.",
     },
 ]
 
@@ -157,8 +175,58 @@ class Command(BaseCommand):
             client=client,
             defaults={"role": MatterParticipant.Role.PRIMARY_CLIENT, "is_portal_visible": True},
         )
+        self._public_profile(firm, organization, lawyer)
         return [
             ("Firm admin", firm["name"], admin.email),
             ("Lawyer", firm["name"], lawyer.email),
             ("Client", firm["name"], client_user.email),
         ]
+
+    def _public_profile(self, firm, organization, lawyer) -> None:
+        """Listed in the directory with a verified licence, so "Get matched" can find them."""
+        from django.utils import timezone
+
+        from apps.jurisdictions.models import City, Jurisdiction
+        from apps.professionals.models import (
+            LegalProfessional,
+            PracticeArea,
+            ProfessionalCredential,
+            ProfessionalType,
+        )
+        from apps.professionals.services import create_legal_professional, set_practice_areas
+
+        profile = LegalProfessional.objects.filter(
+            organization=organization, user=lawyer
+        ).first() or create_legal_professional(
+            organization=organization,
+            user=lawyer,
+            professional_type=ProfessionalType.objects.get(code=firm["type"]),
+            preferred_language=firm["language"],
+            spoken_languages=firm["languages"],
+        )
+        profile.is_public_listed = True
+        profile.bio = firm["bio"]
+        profile.years_of_experience = 9
+        profile.city = City.objects.filter(country_id=firm["country"], name=firm["city"]).first()
+        profile.save()
+        profile.spoken_languages.set(Language.objects.filter(code__in=firm["languages"]))
+        areas = list(PracticeArea.objects.filter(code__in=firm["areas"]))
+        set_practice_areas(
+            legal_professional=profile,
+            practice_area_ids=[area.id for area in areas],
+            primary_id=next(a.id for a in areas if a.code == firm["areas"][0]),
+        )
+        jurisdiction = Jurisdiction.objects.get(code=firm["licence"])
+        credential, _ = ProfessionalCredential.objects.get_or_create(
+            legal_professional=profile,
+            jurisdiction=jurisdiction,
+            defaults={
+                "jurisdiction_label": jurisdiction.display_name,
+                "identifier": f"TEST-{firm['key'].upper()}-001",
+                "issuing_authority": "Test bar (seed data)",
+            },
+        )
+        credential.status = ProfessionalCredential.Status.VERIFIED
+        credential.verified_at = timezone.now()
+        credential.expires_at = None
+        credential.save()
