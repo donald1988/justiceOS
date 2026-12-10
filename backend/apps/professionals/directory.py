@@ -56,7 +56,12 @@ def base_queryset():
         accepts_online_booking=True,
     )
     return (
-        LegalProfessional.objects.filter(is_public_listed=True, organization__is_active=True)
+        # Only verified lawyers are shown: listing is offering legal services to the public.
+        LegalProfessional.objects.filter(
+            is_public_listed=True,
+            organization__is_active=True,
+            verification_status=LegalProfessional.VerificationStatus.VERIFIED,
+        )
         .annotate(
             has_verified_credential=verified_exists,
             accepts_online_booking=models.Exists(booking),

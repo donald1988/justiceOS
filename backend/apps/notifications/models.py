@@ -30,6 +30,7 @@ class Notification(models.Model):
         CONTRACT_COMPLETED = "CONTRACT_COMPLETED", "Contract signed by everyone"
         CONTRACT_DECLINED = "CONTRACT_DECLINED", "Contract declined"
         CONTRACT_VOIDED = "CONTRACT_VOIDED", "Contract withdrawn"
+        VERIFICATION_STATUS = "VERIFICATION_STATUS", "Verification status changed"
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     recipient = models.ForeignKey(

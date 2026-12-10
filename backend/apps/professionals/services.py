@@ -215,8 +215,11 @@ def create_directory_inquiry(
 
     The structured intake fields are optional so the online-booking path (which captures a
     short note) keeps working; the directory intake form requires the notice acknowledgement."""
+    from apps.verification.services import require_verified
+
     from .intake import resolve_template, validate_answers
 
+    require_verified(legal_professional, "receive consultation requests")
     template = resolve_template(legal_professional.organization.country, practice_area)
     cleaned_answers = validate_answers(template, answers) if template is not None else {}
     inquiry = DirectoryInquiry.objects.create(
@@ -345,6 +348,10 @@ def accept_directory_inquiry(
     from .conflicts import blocking_hits, screen_inquiry
 
     inquiry = _lock_open_inquiry(inquiry)
+    if inquiry.legal_professional_id is not None:
+        from apps.verification.services import require_verified
+
+        require_verified(inquiry.legal_professional, "take on new clients")
     if inquiry.requested_by is None:
         raise ValidationError("This inquiry has no linked account to grant portal access to.")
     conflicts = blocking_hits(screen_inquiry(inquiry))
@@ -448,11 +455,23 @@ def decline_directory_inquiry(*, inquiry: DirectoryInquiry, declined_by, reason:
 
 
 def verified_credentials_q(prefix: str = "") -> models.Q:
-    """VERIFIED, unexpired credentials; `prefix` is the lookup path to the credential model."""
+    """Licences that count right now: VERIFIED, unexpired, and held by a lawyer whose whole
+    verification (ID, account security, monitoring) is in order. `prefix` is the lookup path
+    to the credential model. Directory, matching and "licensed in" filters all go through it."""
     today = timezone.localdate()
-    return models.Q(**{f"{prefix}status": ProfessionalCredential.Status.VERIFIED}) & (
-        models.Q(**{f"{prefix}expires_at__isnull": True})
-        | models.Q(**{f"{prefix}expires_at__gte": today})
+    return (
+        models.Q(**{f"{prefix}status": ProfessionalCredential.Status.VERIFIED})
+        & models.Q(
+            **{
+                f"{prefix}legal_professional__verification_status": (
+                    LegalProfessional.VerificationStatus.VERIFIED
+                )
+            }
+        )
+        & (
+            models.Q(**{f"{prefix}expires_at__isnull": True})
+            | models.Q(**{f"{prefix}expires_at__gte": today})
+        )
     )
 
 
@@ -470,6 +489,9 @@ def submit_credential(*, legal_professional: LegalProfessional, submitted_by, **
         organization_id=legal_professional.organization_id,
         actor_id=submitted_by.id,
     )
+    from apps.verification.services import screen_new_credential
+
+    screen_new_credential(credential)
     return credential
 
 
@@ -482,44 +504,42 @@ def delete_credential(*, credential: ProfessionalCredential, deleted_by) -> None
         actor_id=deleted_by.id,
         metadata={"status": credential.status},
     )
+    profile = credential.legal_professional
     credential.delete()
+    from apps.verification.services import refresh_verification
+
+    refresh_verification(profile)
 
 
 @transaction.atomic
 def review_credential(*, credential: ProfessionalCredential, reviewer, approve: bool, note=""):
-    """Platform-staff decision (Django admin). Not reachable from any tenant API."""
+    """Quick staff decision: "I found this licence, active, in the official register" or "I
+    did not". Records a CredentialCheck like the detailed form does, so every approval names
+    its source. Not reachable from any tenant API."""
+    from apps.verification import rules
+    from apps.verification.models import CredentialCheck
+    from apps.verification.services import record_credential_check
+
     if not reviewer.is_staff:
         raise ValidationError("Only platform staff can review credentials.")
-    status = ProfessionalCredential.Status
-    credential.status = status.VERIFIED if approve else status.REJECTED
-    credential.verified_at = timezone.now() if approve else None
-    credential.verified_by = reviewer if approve else None
-    credential.review_note = note[:500]
-    credential.save(update_fields=["status", "verified_at", "verified_by", "review_note"])
-    from apps.notifications.services import notify_users
-
-    notify_users(
-        user_ids=[credential.legal_professional.user_id],
-        organization_id=credential.legal_professional.organization_id,
-        kind="CREDENTIAL_REVIEWED",
-        params={"approved": approve, "credential": credential.jurisdiction_label},
-        title="Your credential was verified"
-        if approve
-        else "Your credential could not be verified",
-        body=credential.jurisdiction_label,
-        link="/settings",
-        resource_type="professional_credential",
-        resource_id=credential.id,
+    rule = rules.rule_for(credential.jurisdiction)
+    record_credential_check(
+        credential=credential,
+        reviewer=reviewer,
+        method=CredentialCheck.Method.REGISTRY_SEARCH,
+        outcome=CredentialCheck.Outcome.CONFIRMED if approve else CredentialCheck.Outcome.NOT_FOUND,
+        practicing_status=(
+            ProfessionalCredential.PracticingStatus.ACTIVE
+            if approve
+            else ProfessionalCredential.PracticingStatus.UNKNOWN
+        ),
+        name_matches=approve,
+        authority=(rule.registry_name if rule and rule.registry_name else "")
+        or credential.issuing_authority
+        or "Issuing authority",
+        source_reference=note or (rule.registry_url if rule else "") or "Checked by staff",
     )
-    record_audit_event(
-        action="professional.credential_verified"
-        if approve
-        else "professional.credential_rejected",
-        resource_type="professional_credential",
-        resource_id=credential.id,
-        organization_id=credential.legal_professional.organization_id,
-        actor_id=reviewer.id,
-    )
+    credential.refresh_from_db()
     return credential
 
 

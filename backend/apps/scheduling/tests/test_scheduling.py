@@ -24,6 +24,7 @@ from apps.scheduling.services import (
     get_or_create_scheduling_profile,
     update_task,
 )
+from apps.verification.testing import verify_lawyer
 
 PASSWORD = "Strong-password-2026"  # noqa: S105 - test fixture
 NY = ZoneInfo("America/New_York")
@@ -65,6 +66,7 @@ def _lawyer(email="lawyer@example.com", **profile_fields):
     LegalProfessional.objects.filter(id=professional.id).update(
         is_public_listed=True, timezone="America/New_York"
     )
+    verify_lawyer(professional)
     profile = get_or_create_scheduling_profile(result.membership)
     defaults = {
         "timezone": "America/New_York",

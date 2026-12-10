@@ -63,7 +63,9 @@ class UserSerializer(serializers.ModelSerializer):
             "last_name",
             "is_email_verified",
             "must_change_password",
+            "is_staff",
         )
+        read_only_fields = ("is_staff",)
 
 
 class TokenSerializer(serializers.Serializer):

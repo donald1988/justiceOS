@@ -19,6 +19,23 @@ DEFAULT_LANGUAGE = "en"
 
 # key -> language -> (subject, body). Placeholders use str.format names.
 EMAILS: dict[str, dict[str, tuple[str, str]]] = {
+    "verification.status_changed": {
+        "en": (
+            "Your JusticeOS verification: {status}",
+            'Your lawyer verification status is now "{status}". See what is done and what is '
+            "left here: {link}",
+        ),
+        "fr": (
+            "Votre vérification JusticeOS : {status}",
+            "Le statut de vérification de votre profil d'avocat est maintenant « {status} ». "
+            "Voyez ce qui est fait et ce qui reste ici : {link}",
+        ),
+        "es": (
+            "Su verificación en JusticeOS: {status}",
+            "El estado de verificación de su perfil de abogado es ahora «{status}». Vea lo que "
+            "está hecho y lo que falta aquí: {link}",
+        ),
+    },
     "account.verify": {
         "en": (
             "Verify your JusticeOS email",

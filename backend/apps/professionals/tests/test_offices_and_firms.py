@@ -27,6 +27,7 @@ from apps.professionals.tests.test_directory_trust_and_inquiries import (
 )
 from apps.scheduling.models import SchedulingProfile
 from apps.scheduling.services import get_or_create_scheduling_profile
+from apps.verification.testing import verify_lawyer
 
 api = APIClient()
 DIRECTORY = "professional-directory"
@@ -62,7 +63,7 @@ def _second_lawyer(owner, result, email="assoc@firm.test"):
         professional_type=ProfessionalType.objects.get(code="GENERAL_PRACTICE_ATTORNEY"),
     )
     LegalProfessional.objects.filter(id=profile.id).update(is_public_listed=True)
-    return profile
+    return verify_lawyer(profile)
 
 
 # --- offices ----------------------------------------------------------------------------------
@@ -267,7 +268,9 @@ def test_licensed_in_requires_a_verified_credential() -> None:
             jurisdiction_label="Texas",
             identifier="1",
         )
-    review_credential(credential=verified.credentials.get(), reviewer=staff, approve=True)
+    review_credential(
+        credential=verified.credentials.get(jurisdiction=texas), reviewer=staff, approve=True
+    )
 
     assert names(DIRECTORY, licensed_in="US-TX") == ["Verified TX"]
     assert names(DIRECTORY, licensed_in="US-NY") == []

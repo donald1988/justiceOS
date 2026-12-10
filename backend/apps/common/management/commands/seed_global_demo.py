@@ -52,6 +52,7 @@ from apps.scheduling.services import (
     create_task,
     get_or_create_scheduling_profile,
 )
+from apps.verification.testing import complete_identity_and_security, confirm_licence
 
 DEMO_DOMAIN = "global-demo.justiceos.local"
 DEMO_PASSWORD = "GlobalDemo-2026!"  # noqa: S105 - documented demo credential
@@ -601,19 +602,18 @@ class Command(BaseCommand):
             # shows a realistic mix of verified and pending listings (demo data only).
             home = Country.objects.get(code=country)
             verified = rng.random() < 0.7
-            ProfessionalCredential.objects.create(
+            credential = ProfessionalCredential.objects.create(
                 legal_professional=professional,
                 credential_type=ProfessionalCredential.CredentialType.BAR_ADMISSION,
                 jurisdiction_label=home.english_name,
                 issuing_authority=home.bar_authority,
                 identifier=f"DEMO-{country}-{rng.randint(10000, 99999)}",
-                status=(
-                    ProfessionalCredential.Status.VERIFIED
-                    if verified
-                    else ProfessionalCredential.Status.PENDING
-                ),
-                verified_at=timezone.now() if verified else None,
             )
+            if verified:
+                # The real review path (ID check, register check), so demo lawyers carry the
+                # same records a reviewer would have produced.
+                complete_identity_and_security(professional.user)
+                confirm_licence(credential, note="Demo data")
             stats["verified credentials"] += int(verified)
 
             # Online booking with a realistic mix of meeting options and settings.
@@ -767,6 +767,9 @@ class Command(BaseCommand):
         for index, (professional, membership) in enumerate(hosts):
             if index % 2:  # about half the lawyers get a booking
                 continue
+            professional.refresh_from_db()
+            if professional.verification_status != "VERIFIED":
+                continue  # unverified lawyers cannot take bookings
             user, client_tz = bookers[index % len(bookers)]
             profile = SchedulingProfile.objects.prefetch_related("windows").get(
                 membership=membership

@@ -117,6 +117,25 @@ class LegalProfessional(models.Model):
     offices: "models.ManyToManyField[Office, Any]" = models.ManyToManyField(
         "Office", blank=True, related_name="professionals"
     )
+
+    class VerificationStatus(models.TextChoices):
+        PENDING = "PENDING", "Pending verification"
+        UNDER_REVIEW = "UNDER_REVIEW", "Under review"
+        VERIFIED = "VERIFIED", "Verified"
+        SUSPENDED = "SUSPENDED", "Restricted or suspended"
+        REJECTED = "REJECTED", "Rejected"
+
+    # Worked out by apps.verification.services.refresh_verification from identity, licence,
+    # account-security and monitoring checks. Never set it by hand: it gates the directory,
+    # matching, consultation requests, bookings and invoicing.
+    verification_status = models.CharField(
+        max_length=16, choices=VerificationStatus.choices, default=VerificationStatus.PENDING
+    )
+    verified_since = models.DateTimeField(null=True, blank=True)
+    verification_checked_at = models.DateTimeField(null=True, blank=True)
+    # Lets a lawyer who was verified before a new requirement existed keep their status while
+    # they complete it. Past this date the missing step suspends them like anyone else.
+    verification_grace_until = models.DateField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -183,6 +202,15 @@ class ProfessionalCredential(models.Model):
         PENDING = "PENDING", "Pending review"
         VERIFIED = "VERIFIED", "Verified"
         REJECTED = "REJECTED", "Rejected"
+        SUSPENDED = "SUSPENDED", "Suspended"
+
+    class PracticingStatus(models.TextChoices):
+        UNKNOWN = "UNKNOWN", "Not checked yet"
+        ACTIVE = "ACTIVE", "Active, may practise"
+        INACTIVE = "INACTIVE", "Inactive or retired"
+        RESTRICTED = "RESTRICTED", "Practising with restrictions"
+        SUSPENDED = "SUSPENDED", "Suspended"
+        STRUCK_OFF = "STRUCK_OFF", "Struck off or disbarred"
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     legal_professional = models.ForeignKey(
@@ -216,12 +244,21 @@ class ProfessionalCredential(models.Model):
         related_name="+",
     )
     review_note = models.CharField(max_length=500, blank=True)
+    # What the official register said at the last check (apps.verification.CredentialCheck).
+    practicing_status = models.CharField(
+        max_length=16, choices=PracticingStatus.choices, default=PracticingStatus.UNKNOWN
+    )
+    last_checked_at = models.DateTimeField(null=True, blank=True)
+    next_check_due = models.DateField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
         ordering = ["-created_at"]
-        indexes = [models.Index(fields=["status", "created_at"])]
+        indexes = [
+            models.Index(fields=["status", "created_at"]),
+            models.Index(fields=["status", "next_check_due"]),
+        ]
 
     def save(self, *args, **kwargs):
         self.is_verified = self.status == self.Status.VERIFIED

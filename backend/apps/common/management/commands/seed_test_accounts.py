@@ -1,4 +1,5 @@
-"""Ready-to-use test logins: 3 firms, each with a firm admin, a lawyer and a connected client.
+"""Ready-to-use test logins: 3 firms, each with a firm admin, a lawyer and a connected client,
+plus a verification reviewer (platform staff) for /staff/verification.
 
     python manage.py seed_test_accounts [--password "..."]
 
@@ -36,6 +37,7 @@ FIRMS = [
         "client": ("Casey", "Morgan"),
         "matter": "Commercial lease dispute",
         "licence": "US-TX",
+        "bar_number": "24000001",
         "city": "Austin",
         "type": "FAMILY_LAW_ATTORNEY",
         "areas": ["FAMILY_LAW", "REAL_ESTATE"],
@@ -53,6 +55,7 @@ FIRMS = [
         "client": ("Claire", "Dubois"),
         "matter": "Divorce par consentement mutuel",
         "licence": "FR",
+        "bar_number": "Barreau de Paris",
         "city": "Paris",
         "type": "FAMILY_LAW_ATTORNEY",
         "areas": ["FAMILY_LAW", "ESTATE_PLANNING"],
@@ -70,6 +73,7 @@ FIRMS = [
         "client": ("Chantal", "Ewane"),
         "matter": "Constitution d'une SARL (OHADA)",
         "licence": "CM",
+        "bar_number": "CM-TEST-001",
         "city": "Douala",
         "type": "CORPORATE_ATTORNEY",
         "areas": ["CORPORATE", "COMMERCIAL"],
@@ -93,9 +97,23 @@ class Command(BaseCommand):
         with transaction.atomic():
             for firm in FIRMS:
                 rows.extend(self._seed_firm(firm, password))
+            rows.append(self._seed_reviewer(password))
         self.stdout.write(self.style.SUCCESS(f"Test accounts ready (password: {password})"))
         for role, firm_name, email in rows:
             self.stdout.write(f"  {role:<11} {firm_name:<22} {email}")
+
+    def _seed_reviewer(self, password):
+        """Platform staff who decide verifications at /staff/verification (not a superuser)."""
+        reviewer, _ = get_user_model().objects.get_or_create(
+            email=f"reviewer@{DOMAIN}", defaults={"first_name": "Riley", "last_name": "Review"}
+        )
+        reviewer.is_active = True
+        reviewer.is_staff = True
+        reviewer.is_email_verified = True
+        reviewer.must_change_password = False
+        reviewer.set_password(password)
+        reviewer.save()
+        return ("Reviewer", "JusticeOS staff", reviewer.email)
 
     def _user(self, email, first, last, password, firm):
         user, _created = get_user_model().objects.get_or_create(
@@ -184,8 +202,6 @@ class Command(BaseCommand):
 
     def _public_profile(self, firm, organization, lawyer) -> None:
         """Listed in the directory with a verified licence, so "Get matched" can find them."""
-        from django.utils import timezone
-
         from apps.jurisdictions.models import City, Jurisdiction
         from apps.professionals.models import (
             LegalProfessional,
@@ -194,6 +210,8 @@ class Command(BaseCommand):
             ProfessionalType,
         )
         from apps.professionals.services import create_legal_professional, set_practice_areas
+        from apps.verification.services import licence_is_valid, refresh_verification
+        from apps.verification.testing import complete_identity_and_security, confirm_licence
 
         profile = LegalProfessional.objects.filter(
             organization=organization, user=lawyer
@@ -222,11 +240,12 @@ class Command(BaseCommand):
             jurisdiction=jurisdiction,
             defaults={
                 "jurisdiction_label": jurisdiction.display_name,
-                "identifier": f"TEST-{firm['key'].upper()}-001",
+                "identifier": firm["bar_number"],
                 "issuing_authority": "Test bar (seed data)",
             },
         )
-        credential.status = ProfessionalCredential.Status.VERIFIED
-        credential.verified_at = timezone.now()
-        credential.expires_at = None
-        credential.save()
+        # The real review path: approved ID check, then a register check with its source.
+        complete_identity_and_security(lawyer)
+        if not licence_is_valid(credential):
+            confirm_licence(credential, note="Seed data: test account")
+        refresh_verification(profile, notify=False)

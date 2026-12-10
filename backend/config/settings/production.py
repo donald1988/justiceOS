@@ -27,3 +27,6 @@ LOGGING = build_logging(debug=False)
 
 # Clients only see intake questions a qualified professional has reviewed (see the admin).
 INTAKE_REQUIRE_REVIEWED_TEMPLATES = os.getenv("INTAKE_REQUIRE_REVIEWED_TEMPLATES", "true") == "true"
+
+# Never relaxed in production: a verified lawyer's account must have MFA.
+VERIFICATION_REQUIRE_MFA = True

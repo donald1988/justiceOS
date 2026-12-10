@@ -78,11 +78,26 @@ class ProfessionalCredentialAdmin(admin.ModelAdmin):
 
 @admin.register(LegalProfessional)
 class LegalProfessionalAdmin(admin.ModelAdmin):
-    list_display = ("user", "organization", "professional_type", "is_public_listed", "created_at")
-    list_filter = ("is_public_listed", "professional_type")
+    list_display = (
+        "user",
+        "organization",
+        "professional_type",
+        "verification_status",
+        "is_public_listed",
+        "created_at",
+    )
+    list_filter = ("verification_status", "is_public_listed", "professional_type")
     search_fields = ("user__email", "user__last_name", "organization__name")
     list_select_related = ("user", "organization", "professional_type")
-    readonly_fields = ("organization", "user", "created_at", "updated_at")
+    readonly_fields = (
+        "organization",
+        "user",
+        "verification_status",
+        "verified_since",
+        "verification_checked_at",
+        "created_at",
+        "updated_at",
+    )
 
 
 @admin.register(DirectoryInquiry)

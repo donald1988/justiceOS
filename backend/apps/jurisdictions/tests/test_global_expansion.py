@@ -14,6 +14,7 @@ from apps.organizations.models import Organization
 from apps.organizations.services import create_organization
 from apps.professionals.models import LegalProfessional, ProfessionalType
 from apps.professionals.services import create_legal_professional
+from apps.verification.testing import verify_lawyer
 
 PASSWORD = "Strong-password-2026"  # noqa: S105 - test fixture
 
@@ -317,6 +318,7 @@ def test_directory_filters_by_country_and_spoken_language() -> None:
             spoken_languages=languages,
         )
         LegalProfessional.objects.filter(id=profile.id).update(is_public_listed=True)
+        verify_lawyer(profile)
     directory = reverse("professional-directory")
 
     french = APIClient().get(directory, {"language": "fr"}).data["results"]

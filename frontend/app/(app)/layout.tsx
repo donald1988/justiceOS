@@ -16,6 +16,7 @@ import {
   Receipt,
   Settings,
   ShieldCheck,
+  BadgeCheck,
   UsersRound,
 } from "lucide-react";
 
@@ -39,6 +40,7 @@ const navigation: { label: MessageKey; href: string; icon: typeof LayoutDashboar
   { label: "nav.documents", href: "/documents", icon: FileText },
   { label: "nav.contracts", href: "/contracts", icon: FileSignature, anyOf: ["contract.manage"] },
   { label: "nav.billing", href: "/billing", icon: Receipt, anyOf: ["billing.invoice_view", "billing.invoice_manage"] },
+  { label: "nav.verification", href: "/verification", icon: BadgeCheck },
   {
     label: "nav.admin",
     href: "/admin",

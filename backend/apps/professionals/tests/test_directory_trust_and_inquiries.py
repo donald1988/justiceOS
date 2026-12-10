@@ -29,6 +29,7 @@ from apps.professionals.services import (
 )
 from apps.professionals.tests.test_professional_profile import _authenticated_client
 from apps.scheduling.services import get_or_create_scheduling_profile
+from apps.verification.testing import verify_lawyer
 
 PASSWORD = "Strong-password-2026"  # noqa: S105 - test fixture
 
@@ -46,7 +47,7 @@ def _user(email, first="Ada", last="Lovelace", **extra):
     )
 
 
-def _listed_professional(email, firm, *, first="Ada", last="Lovelace", bio=""):
+def _listed_professional(email, firm, *, first="Ada", last="Lovelace", bio="", verified=True):
     owner = _user(email, first=first, last=last)
     result = create_organization(owner=owner, name=firm, timezone="America/New_York")
     profile = create_legal_professional(
@@ -56,6 +57,8 @@ def _listed_professional(email, firm, *, first="Ada", last="Lovelace", bio=""):
     )
     LegalProfessional.objects.filter(id=profile.id).update(is_public_listed=True, bio=bio)
     profile.refresh_from_db()
+    if verified:
+        verify_lawyer(profile)
     return owner, result, profile
 
 
@@ -161,27 +164,22 @@ def test_professional_cannot_delete_another_firms_credential() -> None:
 
 
 @pytest.mark.django_db
-def test_directory_shows_name_and_verified_badge_only_for_current_verification() -> None:
+def test_directory_lists_only_lawyers_whose_verification_is_current() -> None:
     _o1, _r1, verified = _listed_professional("v@firm.test", "Verified Law", first="Grace")
-    _o2, _r2, expired = _listed_professional("e@firm.test", "Expired Law", first="Edith")
-    _o3, _r3, _unverified = _listed_professional("u@firm.test", "Plain Law", first="Uma")
-    _verified_credential(verified)
+    _o2, _r2, expired = _listed_professional("e@firm.test", "Expired Law", verified=False)
+    _o3, _r3, _unverified = _listed_professional("u@firm.test", "Plain Law", verified=False)
     _verified_credential(expired, expires_at=date.today() - timedelta(days=1))
 
     response = APIClient().get(reverse("professional-directory"))
 
     assert response.status_code == 200
     rows = {row["organization_name"]: row for row in response.data["results"]}
+    # Listing is offering legal services: unverified or expired lawyers are not shown at all.
+    assert set(rows) == {"Verified Law"}
     assert rows["Verified Law"]["is_verified"] is True
     assert rows["Verified Law"]["professional_name"] == "Grace Lovelace"
     assert rows["Verified Law"]["verified_credentials"][0]["jurisdiction_label"] == "New York"
-    assert rows["Expired Law"]["is_verified"] is False
-    assert rows["Plain Law"]["is_verified"] is False
-    assert response.data["results"][0]["organization_name"] == "Verified Law"  # sorted first
     assert all("email" not in row for row in response.data["results"])
-
-    only_verified = APIClient().get(reverse("professional-directory"), {"verified": "1"})
-    assert [row["organization_name"] for row in only_verified.data["results"]] == ["Verified Law"]
 
 
 @pytest.mark.django_db

@@ -47,4 +47,5 @@ urlpatterns = [
     path("api/v1/billing/", include("apps.billing.urls")),
     path("api/v1/attention/", include("apps.attention.urls")),
     path("api/v1/notifications/", include("apps.notifications.urls")),
+    path("api/v1/verification/", include("apps.verification.urls")),
 ]

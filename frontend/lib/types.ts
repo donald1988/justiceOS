@@ -5,6 +5,7 @@ export type User = {
   last_name: string;
   is_email_verified: boolean;
   must_change_password?: boolean;
+  is_staff?: boolean;
 };
 
 export type UserProfile = {

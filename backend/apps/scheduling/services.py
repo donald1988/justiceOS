@@ -334,7 +334,9 @@ def book_consultation(
     now: datetime | None = None,
 ) -> ConsultationBooking:
     from apps.professionals.services import create_directory_inquiry
+    from apps.verification.services import require_verified
 
+    require_verified(professional, "accept bookings")
     host = host_membership_for(professional)
     if host is None:
         raise ValidationError("This professional is not accepting bookings.")
