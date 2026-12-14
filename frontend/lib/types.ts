@@ -1,3 +1,5 @@
+export type PlatformRole = "superuser" | "verification_reviewer" | "platform_auditor";
+
 export type User = {
   id: string;
   email: string;
@@ -6,6 +8,8 @@ export type User = {
   is_email_verified: boolean;
   must_change_password?: boolean;
   is_staff?: boolean;
+  /** superuser, verification_reviewer, platform_auditor: JusticeOS team roles. */
+  platform_roles?: PlatformRole[];
 };
 
 export type UserProfile = {

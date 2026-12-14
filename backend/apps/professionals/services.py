@@ -516,11 +516,12 @@ def review_credential(*, credential: ProfessionalCredential, reviewer, approve: 
     """Quick staff decision: "I found this licence, active, in the official register" or "I
     did not". Records a CredentialCheck like the detailed form does, so every approval names
     its source. Not reachable from any tenant API."""
+    from apps.staff.roles import can_review_verifications
     from apps.verification import rules
     from apps.verification.models import CredentialCheck
     from apps.verification.services import record_credential_check
 
-    if not reviewer.is_staff:
+    if not can_review_verifications(reviewer):
         raise ValidationError("Only platform staff can review credentials.")
     rule = rules.rule_for(credential.jurisdiction)
     record_credential_check(

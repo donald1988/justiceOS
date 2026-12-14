@@ -27,6 +27,7 @@ from apps.professionals.tests.test_directory_trust_and_inquiries import (
 )
 from apps.scheduling.models import SchedulingProfile
 from apps.scheduling.services import get_or_create_scheduling_profile
+from apps.staff.services import set_roles
 from apps.verification.testing import verify_lawyer
 
 api = APIClient()
@@ -261,6 +262,7 @@ def test_licensed_in_requires_a_verified_credential() -> None:
     _o2, _r2, claimed = _listed_professional("c@firm.test", "Claimed TX")
     texas = Jurisdiction.objects.get(code="US-TX")
     staff = _user("staff@justiceos.test", is_staff=True)
+    set_roles(staff, {"verification_reviewer"})
     for profile in (verified, claimed):
         ProfessionalCredential.objects.create(
             legal_professional=profile,

@@ -1,5 +1,6 @@
 """Ready-to-use test logins: 3 firms, each with a firm admin, a lawyer and a connected client,
-plus a verification reviewer (platform staff) for /staff/verification.
+plus the JusticeOS platform team: an administrator (superuser), a verification reviewer and an
+auditor (see _seed_platform_team).
 
     python manage.py seed_test_accounts [--password "..."]
 
@@ -97,23 +98,85 @@ class Command(BaseCommand):
         with transaction.atomic():
             for firm in FIRMS:
                 rows.extend(self._seed_firm(firm, password))
-            rows.append(self._seed_reviewer(password))
+            rows.extend(self._seed_platform_team(password))
         self.stdout.write(self.style.SUCCESS(f"Test accounts ready (password: {password})"))
         for role, firm_name, email in rows:
             self.stdout.write(f"  {role:<11} {firm_name:<22} {email}")
 
-    def _seed_reviewer(self, password):
-        """Platform staff who decide verifications at /staff/verification (not a superuser)."""
-        reviewer, _ = get_user_model().objects.get_or_create(
-            email=f"reviewer@{DOMAIN}", defaults={"first_name": "Riley", "last_name": "Review"}
+    def _subscription(self, key, organization):
+        """Atlas pays its Team plan, Lumière is a month behind on it, Mbeki stays on Free, so
+        /staff/subscriptions has a paying, a past-due and a free firm to show."""
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        from apps.billing.models import (
+            OrganizationSubscription,
+            SubscriptionCharge,
+            SubscriptionPlan,
         )
-        reviewer.is_active = True
-        reviewer.is_staff = True
-        reviewer.is_email_verified = True
-        reviewer.must_change_password = False
-        reviewer.set_password(password)
-        reviewer.save()
-        return ("Reviewer", "JusticeOS staff", reviewer.email)
+        from apps.billing.subscriptions import open_period, refresh_status
+
+        subscription = OrganizationSubscription.objects.get(organization=organization)
+        SubscriptionCharge.objects.filter(organization=organization).delete()
+        if key == "mbeki":
+            subscription.plan = SubscriptionPlan.objects.get(code="FREE")
+            subscription.status = OrganizationSubscription.Status.ACTIVE
+            subscription.save()
+            return
+        subscription.plan = SubscriptionPlan.objects.get(code="TEAM")
+        subscription.status = OrganizationSubscription.Status.ACTIVE
+        subscription.save()
+        started = timezone.now() - timedelta(days=40)
+        first = open_period(subscription, started)
+        second = open_period(subscription, subscription.current_period_end)
+        for charge in (first, second):
+            if charge and (key == "atlas" or charge is first):
+                charge.status = SubscriptionCharge.Status.PAID
+                charge.method = SubscriptionCharge.Method.BANK_TRANSFER
+                charge.paid_at = charge.period_start + timedelta(days=2)
+                charge.reference = f"SEED-{key.upper()}"
+                charge.save()
+        if key == "lumiere" and second:
+            # Lumière's second month fell due a while ago and is still unpaid.
+            second.due_date = timezone.localdate() - timedelta(days=12)
+            second.save(update_fields=["due_date"])
+        refresh_status(subscription)
+
+    def _platform_account(self, email, first, last, password, roles):
+        from apps.staff.services import set_roles
+
+        user, _ = get_user_model().objects.get_or_create(
+            email=email, defaults={"first_name": first, "last_name": last}
+        )
+        user.is_active = True
+        user.is_email_verified = True
+        user.must_change_password = False
+        user.set_password(password)
+        user.save()
+        set_roles(user, roles)
+        return user
+
+    def _seed_platform_team(self, password):
+        """JusticeOS's own team, one account per platform role:
+        - admin@     platform administrator (superuser): the only role that can add staff and
+                     grant roles (/staff/team), plus everything below and the Django admin.
+                     In production create the first one with `manage.py createsuperuser`.
+        - reviewer@  verification reviewer: decides lawyer checks at /staff/verification.
+        - auditor@   platform auditor: reads reports and the audit trail at /staff/insights."""
+        team = [
+            ("Superuser", f"admin@{DOMAIN}", "Ada", "Admin", {"superuser"}),
+            ("Reviewer", f"reviewer@{DOMAIN}", "Riley", "Review", {"verification_reviewer"}),
+            ("Auditor", f"auditor@{DOMAIN}", "Avery", "Audit", {"platform_auditor"}),
+        ]
+        return [
+            (
+                label,
+                "JusticeOS platform",
+                self._platform_account(email, first, last, password, roles).email,
+            )
+            for label, email, first, last, roles in team
+        ]
 
     def _user(self, email, first, last, password, firm):
         user, _created = get_user_model().objects.get_or_create(
@@ -194,6 +257,7 @@ class Command(BaseCommand):
             defaults={"role": MatterParticipant.Role.PRIMARY_CLIENT, "is_portal_visible": True},
         )
         self._public_profile(firm, organization, lawyer)
+        self._subscription(firm["key"], organization)
         return [
             ("Firm admin", firm["name"], admin.email),
             ("Lawyer", firm["name"], lawyer.email),

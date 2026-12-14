@@ -7,7 +7,7 @@ import { useEffect, useState } from "react";
 import { apiRequest, ApiError } from "@/lib/api-client";
 import { browserTimeZone, useI18n } from "@/lib/i18n";
 import { useCountries, useLanguages, useProfileLanguageSync } from "@/lib/reference";
-import { useSession } from "@/lib/session";
+import { signInPathForCurrentPage, staffHome, useSession } from "@/lib/session";
 import type { PracticeArea, ProfessionalType } from "@/lib/types";
 import {
   CountryContext,
@@ -45,9 +45,12 @@ export default function OnboardingPage() {
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
+  const platformHome = staffHome(sessionQuery.data?.user.platform_roles);
   useEffect(() => {
-    if (sessionQuery.isError) router.replace("/login");
-  }, [sessionQuery.isError, router]);
+    if (sessionQuery.isError) router.replace(signInPathForCurrentPage());
+    // The JusticeOS team doesn't open a firm here; send them to the platform admin area.
+    else if (platformHome) router.replace(platformHome);
+  }, [sessionQuery.isError, platformHome, router]);
 
   const country = countriesQuery.data?.find((item) => item.code === countryCode);
   const profile = sessionQuery.data?.profile;

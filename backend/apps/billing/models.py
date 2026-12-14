@@ -60,6 +60,58 @@ class OrganizationSubscription(models.Model):
         return f"{self.organization_id} -> {self.plan.code}"
 
 
+class SubscriptionCharge(models.Model):
+    """What a firm owes JusticeOS for one billing period of a paid plan. One charge per period:
+    DUE until paid (or waived by a platform administrator). A DUE charge past its due date makes
+    the subscription PAST_DUE. Amounts are in plan currency (USD) cents."""
+
+    class Status(models.TextChoices):
+        DUE = "DUE", "Due"
+        PAID = "PAID", "Paid"
+        WAIVED = "WAIVED", "Waived"
+
+    class Method(models.TextChoices):
+        CARD = "CARD", "Card"
+        BANK_TRANSFER = "BANK_TRANSFER", "Bank transfer"
+        MOBILE_MONEY = "MOBILE_MONEY", "Mobile money"
+        CASH = "CASH", "Cash"
+        CHECK = "CHECK", "Check"
+        OTHER = "OTHER", "Other"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    organization = models.ForeignKey(
+        Organization, on_delete=models.PROTECT, related_name="subscription_charges"
+    )
+    plan = models.ForeignKey(SubscriptionPlan, on_delete=models.PROTECT, related_name="+")
+    period_start = models.DateTimeField()
+    period_end = models.DateTimeField()
+    amount_cents = models.PositiveIntegerField()
+    currency_code = models.CharField(max_length=3, default="USD")
+    status = models.CharField(max_length=8, choices=Status.choices, default=Status.DUE)
+    due_date = models.DateField()
+    paid_at = models.DateTimeField(null=True, blank=True)
+    method = models.CharField(max_length=16, choices=Method.choices, blank=True)
+    reference = models.CharField(max_length=128, blank=True)
+    note = models.CharField(max_length=500, blank=True)
+    recorded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-period_start"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["organization", "period_start"], name="one_charge_per_period"
+            )
+        ]
+        indexes = [models.Index(fields=["status", "due_date"])]
+
+    def __str__(self) -> str:
+        return f"{self.organization_id} {self.period_start:%Y-%m-%d} {self.status}"
+
+
 # --- Client invoicing ------------------------------------------------------------------------
 # Money is stored as integers in the currency's minor unit (cents for USD/EUR, whole francs for
 # XAF/XOF, which have no decimals). See apps/billing/money.py for the exponent table.

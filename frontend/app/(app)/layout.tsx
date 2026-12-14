@@ -17,12 +17,13 @@ import {
   Settings,
   ShieldCheck,
   BadgeCheck,
+  BarChart3,
   UsersRound,
 } from "lucide-react";
 
 import { apiRequest } from "@/lib/api-client";
 import { useActivateOrganization } from "@/lib/mutations";
-import { useMemberships, useSession } from "@/lib/session";
+import { signInPathForCurrentPage, staffHome, useMemberships, useSession } from "@/lib/session";
 import { useProfileLanguageSync } from "@/lib/reference";
 import { LanguageSwitcher } from "@/components/region-fields";
 import NotificationBell from "@/components/notification-bell";
@@ -33,6 +34,13 @@ import { useI18n, type MessageKey } from "@/lib/i18n";
 // "views"). The API enforces the same permissions; hiding just keeps the workspace uncluttered.
 const navigation: { label: MessageKey; href: string; icon: typeof LayoutDashboard; anyOf?: string[] }[] = [
   { label: "nav.overview", href: "/dashboard", icon: LayoutDashboard },
+  {
+    label: "nav.admin",
+    href: "/admin",
+    icon: ShieldCheck,
+    anyOf: ["user.invite", "user.role_assign", "organization.security_manage", "audit.view"],
+  },
+  { label: "nav.reports", href: "/reports", icon: BarChart3 },
   { label: "nav.tasks", href: "/tasks", icon: ListChecks },
   { label: "nav.schedule", href: "/schedule", icon: CalendarDays },
   { label: "nav.matters", href: "/matters", icon: FolderKanban },
@@ -41,12 +49,6 @@ const navigation: { label: MessageKey; href: string; icon: typeof LayoutDashboar
   { label: "nav.contracts", href: "/contracts", icon: FileSignature, anyOf: ["contract.manage"] },
   { label: "nav.billing", href: "/billing", icon: Receipt, anyOf: ["billing.invoice_view", "billing.invoice_manage"] },
   { label: "nav.verification", href: "/verification", icon: BadgeCheck },
-  {
-    label: "nav.admin",
-    href: "/admin",
-    icon: ShieldCheck,
-    anyOf: ["user.invite", "user.role_assign", "organization.security_manage", "audit.view"],
-  },
 ];
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
@@ -62,7 +64,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   const activatedRef = useRef(false);
 
   useEffect(() => {
-    if (sessionQuery.isError) router.replace("/login");
+    if (sessionQuery.isError) router.replace(signInPathForCurrentPage());
   }, [sessionQuery.isError, router]);
 
   async function handleSignOut() {
@@ -74,7 +76,8 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!membershipsQuery.isSuccess) return;
     if (membershipsQuery.data.length === 0) {
-      router.replace("/onboarding");
+      // Team members without a firm of their own belong in the platform admin area.
+      router.replace(staffHome(sessionQuery.data?.user.platform_roles) ?? "/onboarding");
       return;
     }
     if (sessionQuery.data?.user.must_change_password) {
@@ -145,6 +148,13 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           ))}
         </nav>
         <div className="sidebar-bottom">
+          {/* JusticeOS team members also have a firm workspace; this is their way back to the staff pages. */}
+          {(user?.platform_roles?.length ?? 0) > 0 && (
+            <Link className="nav-item" href={user?.platform_roles?.includes("platform_auditor") ? "/staff/insights" : "/staff/verification"}>
+              <ShieldCheck size={18} aria-hidden="true" />
+              {t("nav.staff")}
+            </Link>
+          )}
           <Link className={pathname === "/settings" ? "nav-item active" : "nav-item"} href="/settings">
             <Settings size={18} aria-hidden="true" />
             {t("nav.settings")}

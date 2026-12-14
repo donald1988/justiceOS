@@ -26,8 +26,10 @@ def verification_reviewer():
             None,
             first_name="Verification",
             last_name="Reviewer",
-            is_staff=True,
         )
+    from apps.staff.services import set_roles
+
+    set_roles(reviewer, {"verification_reviewer"})
     return reviewer
 
 

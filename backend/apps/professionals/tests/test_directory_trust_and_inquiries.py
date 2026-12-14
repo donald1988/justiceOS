@@ -71,9 +71,9 @@ def _firm_client(owner, organization):
 
 
 def _verified_credential(profile, *, expires_at=None):
-    staff = get_user_model().objects.filter(is_staff=True).first() or _user(
-        "staff@justiceos.test", is_staff=True
-    )
+    from apps.verification.testing import verification_reviewer
+
+    staff = verification_reviewer()
     credential = ProfessionalCredential.objects.create(
         legal_professional=profile,
         jurisdiction_label="New York",

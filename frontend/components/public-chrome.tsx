@@ -28,6 +28,10 @@ export function PublicHeader() {
         <span className="brand-mark">J</span>
         <span>JusticeOS</span>
       </Link>
+      {/* On phones the nav collapses behind the menu button, so sign-in stays in the bar itself. */}
+      <Link className="new-button public-signin-mobile" href="/login">
+        {t("pub.nav.signIn")}
+      </Link>
       <button
         aria-controls="public-nav"
         aria-expanded={open}
@@ -55,7 +59,7 @@ export function PublicHeader() {
         ))}
         <LanguageSwitcher />
         {/* One entry point: the sign-in page links to account creation for new users. */}
-        <Link className="new-button" href="/login">
+        <Link className="new-button public-signin-desktop" href="/login">
           {t("pub.nav.signIn")}
         </Link>
       </nav>

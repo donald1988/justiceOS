@@ -54,6 +54,9 @@ class LoginSerializer(serializers.Serializer):
 
 
 class UserSerializer(serializers.ModelSerializer):
+    # superuser / verification_reviewer / platform_auditor: drives the staff pages and links.
+    platform_roles = serializers.SerializerMethodField()
+
     class Meta:
         model = User
         fields = (
@@ -64,8 +67,14 @@ class UserSerializer(serializers.ModelSerializer):
             "is_email_verified",
             "must_change_password",
             "is_staff",
+            "platform_roles",
         )
         read_only_fields = ("is_staff",)
+
+    def get_platform_roles(self, user) -> list[str]:
+        from apps.staff.roles import roles_of
+
+        return roles_of(user) if user.is_staff else []
 
 
 class TokenSerializer(serializers.Serializer):

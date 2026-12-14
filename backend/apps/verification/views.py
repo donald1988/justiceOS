@@ -3,7 +3,8 @@
 Lawyers (/api/v1/verification/me/...): see where they stand, send their ID, add licence
 documents, and, for firm administrators, file the firm's verification.
 
-Staff (/api/v1/verification/staff/...): the review dashboard. Platform staff only (is_staff);
+Staff (/api/v1/verification/staff/...): the review dashboard. Verification reviewers and
+platform administrators only;
 every opening of an evidence file is audited.
 """
 
@@ -406,8 +407,9 @@ class RuleView(APIView):
 
 class IsVerificationStaff(permissions.BasePermission):
     def has_permission(self, request, view):
-        user = request.user
-        return bool(user and user.is_authenticated and user.is_active and user.is_staff)
+        from apps.staff.roles import can_review_verifications
+
+        return can_review_verifications(request.user)
 
 
 class StaffQueueView(APIView):

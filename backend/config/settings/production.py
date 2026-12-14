@@ -30,3 +30,4 @@ INTAKE_REQUIRE_REVIEWED_TEMPLATES = os.getenv("INTAKE_REQUIRE_REVIEWED_TEMPLATES
 
 # Never relaxed in production: a verified lawyer's account must have MFA.
 VERIFICATION_REQUIRE_MFA = True
+PLATFORM_ADMIN_REQUIRE_MFA = True

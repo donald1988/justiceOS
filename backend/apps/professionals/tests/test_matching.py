@@ -26,6 +26,7 @@ from apps.professionals.tests.test_directory_trust_and_inquiries import (
     _user,
 )
 from apps.professionals.tests.test_professional_profile import _authenticated_client
+from apps.staff.services import set_roles
 
 URL = "professional-match"
 
@@ -60,6 +61,7 @@ def _lawyer(email, firm, *, country="US", licensed_in=None, verified=True, area=
         )
         if verified:
             staff = _user(f"staff-{email}", is_staff=True)
+            set_roles(staff, {"verification_reviewer"})
             review_credential(credential=credential, reviewer=staff, approve=True)
     profile.refresh_from_db()
     return owner, result, profile

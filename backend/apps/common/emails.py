@@ -19,6 +19,37 @@ DEFAULT_LANGUAGE = "en"
 
 # key -> language -> (subject, body). Placeholders use str.format names.
 EMAILS: dict[str, dict[str, tuple[str, str]]] = {
+    "platform.staff_added": {
+        "en": (
+            "You've joined the JusticeOS team",
+            "{inviter} gave you platform access on JusticeOS ({roles}). "
+            "Set your password or sign in here: {link}",
+        ),
+        "fr": (
+            "Vous avez rejoint l'équipe JusticeOS",
+            "{inviter} vous a donné un accès plateforme sur JusticeOS ({roles}). "
+            "Définissez votre mot de passe ou connectez-vous ici : {link}",
+        ),
+        "es": (
+            "Se ha unido al equipo de JusticeOS",
+            "{inviter} le dio acceso a la plataforma JusticeOS ({roles}). "
+            "Defina su contraseña o inicie sesión aquí: {link}",
+        ),
+    },
+    "platform.staff_roles_changed": {
+        "en": (
+            "Your JusticeOS platform access changed",
+            "A platform administrator changed your roles to: {roles}. Sign in: {link}",
+        ),
+        "fr": (
+            "Votre accès à la plateforme JusticeOS a changé",
+            "Un administrateur de la plateforme a modifié vos rôles : {roles}. Connexion : {link}",
+        ),
+        "es": (
+            "Su acceso a la plataforma JusticeOS cambió",
+            "Un administrador de la plataforma cambió sus roles a: {roles}. Inicie sesión: {link}",
+        ),
+    },
     "verification.status_changed": {
         "en": (
             "Your JusticeOS verification: {status}",

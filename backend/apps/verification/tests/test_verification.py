@@ -19,6 +19,7 @@ from apps.professionals.tests.test_directory_trust_and_inquiries import (
     _listed_professional,
     _user,
 )
+from apps.staff.services import set_roles
 from apps.verification import evidence, monitoring, registry, rules, services
 from apps.verification.models import (
     CredentialCheck,
@@ -240,6 +241,7 @@ def test_a_name_change_after_the_id_check_suspends_until_a_new_id_is_approved() 
 @pytest.mark.django_db
 def test_staff_cannot_review_themselves() -> None:
     staff = _user("staff@justiceos.test", is_staff=True)
+    set_roles(staff, {"verification_reviewer"})
     identity = IdentityVerification.objects.create(
         user=staff,
         legal_first_name="S",

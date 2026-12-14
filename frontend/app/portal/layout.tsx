@@ -7,7 +7,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { LogOut, ShieldCheck } from "lucide-react";
 
 import { apiRequest } from "@/lib/api-client";
-import { useSession } from "@/lib/session";
+import { signInPathForCurrentPage, useSession } from "@/lib/session";
 import { LanguageSwitcher } from "@/components/region-fields";
 import NotificationBell from "@/components/notification-bell";
 import VerifyEmailBanner from "@/components/verify-email-banner";
@@ -20,7 +20,7 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
   const { t } = useI18n();
 
   useEffect(() => {
-    if (sessionQuery.isError) router.replace("/login");
+    if (sessionQuery.isError) router.replace(signInPathForCurrentPage());
   }, [sessionQuery.isError, router]);
 
   async function handleSignOut() {
@@ -29,7 +29,9 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
     router.push("/");
   }
 
-  if (sessionQuery.isLoading) {
+  // Signed out: show only the loader while the redirect runs. Mounting the portal pages
+  // here would fire their own requests, re-render the layout and cancel the redirect.
+  if (sessionQuery.isLoading || sessionQuery.isError) {
     return <div className="loading-shell">{t("portal.loading")}</div>;
   }
 

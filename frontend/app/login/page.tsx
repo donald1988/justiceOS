@@ -12,7 +12,8 @@ import { useMemo, useState } from "react";
 import { apiRequest, ApiError } from "@/lib/api-client";
 import { useHydrated } from "@/lib/use-hydrated";
 import { isUiLanguage, useI18n } from "@/lib/i18n";
-import type { Membership, UserProfile } from "@/lib/types";
+import type { Membership, User, UserProfile } from "@/lib/types";
+import { staffHome } from "@/lib/session";
 import AuthBrandPanel from "@/components/auth-brand-panel";
 import { LanguageSwitcher } from "@/components/region-fields";
 
@@ -60,7 +61,7 @@ export default function LoginPage() {
       });
       await queryClient.invalidateQueries({ queryKey: ["session"] });
       // Switch the interface to the user's saved language before landing in the app.
-      const session = await apiRequest<{ profile?: UserProfile }>("/api/v1/auth/session/");
+      const session = await apiRequest<{ user: User; profile?: UserProfile }>("/api/v1/auth/session/");
       if (isUiLanguage(session.profile?.language)) setLanguage(session.profile.language);
       const next = new URLSearchParams(window.location.search).get("next");
       const safeNext = next && next.startsWith("/") && !next.startsWith("//") ? next : null;
@@ -73,9 +74,17 @@ export default function LoginPage() {
         router.push(safeNext);
         return;
       }
+      // JusticeOS team members run the platform, so they start in the admin area.
+      const platformHome = staffHome(session.user.platform_roles);
+      if (platformHome) {
+        router.push(platformHome);
+        return;
+      }
       // Portal-only users (client accounts) have no organization membership at all.
       const memberships = await apiRequest<Membership[]>("/api/v1/organizations/memberships/");
-      router.push(memberships.length > 0 ? "/dashboard" : "/portal");
+      // Firm owners and admins start on their workspace overview (people, reports, audit).
+      const firmAdmin = memberships[0]?.permissions?.includes("audit.view");
+      router.push(memberships.length === 0 ? "/portal" : firmAdmin ? "/admin" : "/dashboard");
     } catch (error) {
       if (error instanceof ApiError && error.code === "mfa_required") {
         if (mfaStep) setFormError(t("acct.mfa.wrongCode"));

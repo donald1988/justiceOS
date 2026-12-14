@@ -43,7 +43,9 @@ MIN_AGE_YEARS = 18
 
 
 def _require_staff(user) -> None:
-    if not (user and user.is_active and user.is_staff):
+    from apps.staff.roles import can_review_verifications
+
+    if not can_review_verifications(user):
         raise PermissionError("Only JusticeOS verification staff can do this.")
 
 

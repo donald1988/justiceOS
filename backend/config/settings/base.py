@@ -48,6 +48,8 @@ INSTALLED_APPS = [
     "apps.notifications.apps.NotificationsConfig",
     "apps.contracts.apps.ContractsConfig",
     "apps.verification.apps.VerificationConfig",
+    "apps.insights.apps.InsightsConfig",
+    "apps.staff.apps.StaffConfig",
 ]
 
 MIDDLEWARE = [
@@ -191,6 +193,10 @@ CELERY_BEAT_SCHEDULE = {
         "task": "apps.court_prep.tasks.archive_stale_court_events",
         "schedule": timedelta(hours=1),
     },
+    "subscription-billing": {
+        "task": "apps.billing.tasks.run_subscription_billing_task",
+        "schedule": timedelta(hours=24),
+    },
     "lawyer-verification-monitoring": {
         "task": "apps.verification.tasks.run_verification_monitoring",
         "schedule": timedelta(hours=24),
@@ -226,6 +232,8 @@ INTAKE_REQUIRE_REVIEWED_TEMPLATES = (
 # Lawyer verification (apps/verification). MFA is part of being a verified lawyer: it protects
 # a verified account from takeover. ID images are deleted this many days after the decision.
 VERIFICATION_REQUIRE_MFA = os.getenv("VERIFICATION_REQUIRE_MFA", "true").lower() == "true"
+# Platform administrators must use two-factor authentication to add staff or change roles.
+PLATFORM_ADMIN_REQUIRE_MFA = os.getenv("PLATFORM_ADMIN_REQUIRE_MFA", "true").lower() == "true"
 VERIFICATION_EVIDENCE_RETENTION_DAYS = int(os.getenv("VERIFICATION_EVIDENCE_RETENTION_DAYS", "90"))
 # Encrypts ID images and certificates at rest. Unset: derived from DJANGO_SECRET_KEY.
 VERIFICATION_ENCRYPTION_KEY = os.getenv("VERIFICATION_ENCRYPTION_KEY", "")

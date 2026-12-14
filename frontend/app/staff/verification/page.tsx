@@ -1,14 +1,12 @@
 "use client";
 
-import Link from "next/link";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, ExternalLink, ShieldCheck } from "lucide-react";
+import { ArrowLeft, ExternalLink } from "lucide-react";
 
-import { LanguageSwitcher } from "@/components/region-fields";
+import StaffShell from "@/components/staff-shell";
 import { apiRequest, ApiError, formatApiErrorDetail } from "@/lib/api-client";
 import { useI18n, type MessageKey } from "@/lib/i18n";
-import { useSession } from "@/lib/session";
 import {
   PRACTICING_STATUSES,
   statusTone,
@@ -53,36 +51,18 @@ function useAction() {
   return { run, error, busy };
 }
 
-/** Platform staff only: the queue of ID checks, licence checks, firm filings and flags. */
+/** Verification reviewers (and platform administrators): ID checks, licence checks, firm
+ * filings and flags. */
 export default function StaffVerificationPage() {
-  const { t } = useI18n();
-  const session = useSession();
   const [profileId, setProfileId] = useState<string | null>(null);
-
-  let body: React.ReactNode;
-  if (session.isPending) body = <p className="empty-state">{t("vf.loading")}</p>;
-  else if (session.isError)
-    body = (
-      <p className="empty-state">
-        {t("vs.notStaff")}{" "}
-        <Link className="vf-link" href={`/login?next=${encodeURIComponent("/staff/verification")}`}>{t("vs.signIn")}</Link>
-      </p>
-    );
-  else if (!session.data.user.is_staff) body = <p className="empty-state">{t("vs.notStaff")}</p>;
-  else if (profileId) body = <DossierView onBack={() => setProfileId(null)} profileId={profileId} />;
-  else body = <QueueView onOpen={setProfileId} />;
-
   return (
-    <div className="vs-shell">
-      <header className="vs-top">
-        <ShieldCheck aria-hidden="true" size={20} />
-        <strong>{t("vs.title")}</strong>
-        <span style={{ marginLeft: "auto" }}>
-          <LanguageSwitcher />
-        </span>
-      </header>
-      <main className="vs-main vf-page">{body}</main>
-    </div>
+    <StaffShell role="verification_reviewer">
+      {profileId ? (
+        <DossierView onBack={() => setProfileId(null)} profileId={profileId} />
+      ) : (
+        <QueueView onOpen={setProfileId} />
+      )}
+    </StaffShell>
   );
 }
 

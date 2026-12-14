@@ -6,17 +6,19 @@ import { useQuery } from "@tanstack/react-query";
 import MembersTab from "@/components/firm-admin/members-tab";
 import { AuditTab, ComplianceTab, InvitationsTab, SecurityTab } from "@/components/firm-admin/other-tabs";
 import RolesTab from "@/components/firm-admin/roles-tab";
+import FirmInsights from "@/components/insights/firm-insights";
 import { apiRequest, ApiError } from "@/lib/api-client";
 import type { AdminOverview, AdminRole, PermissionGroup, RolePreset } from "@/lib/firm-admin";
 import { useI18n, type MessageKey } from "@/lib/i18n";
 
-type Tab = "members" | "invitations" | "roles" | "security" | "compliance" | "audit";
+type Tab = "overview" | "members" | "invitations" | "roles" | "security" | "compliance" | "audit";
 
-/** Firm administration: seats and members, invitations, roles and permissions, security policy,
+/** Firm administration: the workspace overview (KPIs, charts, audit findings), seats and members, invitations, roles and permissions, security policy,
  * professional compliance and the audit log. Every rule is enforced by the API as well. */
 export default function FirmAdminPage() {
   const { t } = useI18n();
-  const [tab, setTab] = useState<Tab>("members");
+  // null until chosen: administrators with audit access land on the overview.
+  const [chosenTab, setTab] = useState<Tab | null>(null);
   const overviewQuery = useQuery({
     queryKey: ["admin-overview"],
     queryFn: () => apiRequest<AdminOverview>("/api/v1/organizations/admin/overview/"),
@@ -39,8 +41,10 @@ export default function FirmAdminPage() {
   if (!overview || !rolesQuery.data) return <p className="empty-state">{t("fa.loading")}</p>;
   const { roles, catalog, presets } = rolesQuery.data;
   const caps = overview.capabilities;
+  const tab: Tab = chosenTab ?? (caps.view_audit ? "overview" : "members");
 
   const tabs: { key: Tab; visible: boolean }[] = [
+    { key: "overview", visible: caps.view_audit },
     { key: "members", visible: true },
     { key: "invitations", visible: caps.manage_members },
     { key: "roles", visible: true },
@@ -76,6 +80,7 @@ export default function FirmAdminPage() {
           ))}
       </nav>
 
+      {tab === "overview" && <FirmInsights />}
       {tab === "members" && <MembersTab overview={overview} roles={roles} />}
       {tab === "invitations" && <InvitationsTab overview={overview} roles={roles} />}
       {tab === "roles" && <RolesTab catalog={catalog} overview={overview} presets={presets} roles={roles} />}

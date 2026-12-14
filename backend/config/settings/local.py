@@ -20,3 +20,4 @@ THROTTLE_RATES["anon"] = os.getenv("DRF_ANON_THROTTLE_RATE", "100000/hour")
 # Test accounts sign in without an authenticator app locally; production always requires MFA
 # for verified lawyers.
 VERIFICATION_REQUIRE_MFA = os.getenv("VERIFICATION_REQUIRE_MFA", "false").lower() == "true"
+PLATFORM_ADMIN_REQUIRE_MFA = os.getenv("PLATFORM_ADMIN_REQUIRE_MFA", "false").lower() == "true"

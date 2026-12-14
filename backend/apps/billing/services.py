@@ -82,6 +82,10 @@ def subscribe_organization(
             "external_subscription_id": result.external_subscription_id,
         },
     )
+    # Paid plans are billed from today; the first charge is due after the grace period.
+    from .subscriptions import open_period
+
+    open_period(subscription, timezone.now())
     record_audit_event(
         action="billing.subscription_changed",
         resource_type="organization_subscription",
