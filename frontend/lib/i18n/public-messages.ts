@@ -54,6 +54,11 @@ export const publicEn = {
   "widget.anyCategory": "Any category",
   "widget.anySpecialization": "Any specialization",
   "widget.submit": "Find a lawyer",
+  "widget.cardTitle": "Search the directory",
+  "widget.specialization": "Specialization",
+  "home.findPointVerified": "Every lawyer's licence is checked before they take clients",
+  "home.findPointFree": "Free to search, no account needed",
+  "home.findPointBook": "Request a consultation in a few clicks",
 
   // pricing
   "pricing.eyebrow": "Pricing",
@@ -216,6 +221,11 @@ export const publicFr: Record<PublicKey, string> = {
   "widget.anyCategory": "Toutes les catégories",
   "widget.anySpecialization": "Toutes les spécialités",
   "widget.submit": "Trouver un avocat",
+  "widget.cardTitle": "Rechercher dans l'annuaire",
+  "widget.specialization": "Spécialité",
+  "home.findPointVerified": "La licence de chaque avocat est vérifiée avant qu'il accepte des clients",
+  "home.findPointFree": "Recherche gratuite, sans compte",
+  "home.findPointBook": "Demandez une consultation en quelques clics",
 
   "pricing.eyebrow": "Tarifs",
   "pricing.title": "Des formules pour toutes les tailles de cabinet.",
@@ -373,6 +383,11 @@ export const publicEs: Record<PublicKey, string> = {
   "widget.anyCategory": "Cualquier categoría",
   "widget.anySpecialization": "Cualquier especialidad",
   "widget.submit": "Buscar abogado",
+  "widget.cardTitle": "Buscar en el directorio",
+  "widget.specialization": "Especialidad",
+  "home.findPointVerified": "Verificamos la licencia de cada abogado antes de que acepte clientes",
+  "home.findPointFree": "Búsqueda gratuita, sin cuenta",
+  "home.findPointBook": "Solicite una consulta en pocos clics",
 
   "pricing.eyebrow": "Precios",
   "pricing.title": "Planes para despachos de todos los tamaños.",

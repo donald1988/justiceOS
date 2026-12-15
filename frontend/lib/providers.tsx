@@ -3,15 +3,23 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
-import { ensureCsrfCookie } from "./api-client";
+import { ApiError, ensureCsrfCookie } from "./api-client";
 import { I18nProvider } from "./i18n";
 import { SearchContextProvider } from "./search-context";
+
+// Retry only when the API is unreachable or failing (still starting up, restarting, 5xx), with
+// backoff up to ~30s in total. Real answers such as 401/403/404 are never retried.
+function retryUnavailable(failureCount: number, error: unknown) {
+  if (failureCount >= 5) return false;
+  if (error instanceof ApiError) return error.status >= 500;
+  return true; // network error: the server isn't reachable yet
+}
 
 export function Providers({ children }: { children: React.ReactNode }) {
   const [queryClient] = useState(
     () =>
       new QueryClient({
-        defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } },
+        defaultOptions: { queries: { retry: retryUnavailable, refetchOnWindowFocus: false } },
       })
   );
 

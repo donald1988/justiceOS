@@ -1,6 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { useId } from "react";
 import { Search } from "lucide-react";
 
 import LocationPicker from "@/components/location-picker";
@@ -18,6 +19,7 @@ export default function FindALawyerWidget() {
   const { context, dispatch } = useSearchContext();
   const country = useCountry(context.country);
   const areasQuery = usePracticeAreas(context.country);
+  const areaId = useId();
 
   function handleSearch(event: React.FormEvent) {
     event.preventDefault();
@@ -26,12 +28,21 @@ export default function FindALawyerWidget() {
   }
 
   return (
-    <form className="home-search" onSubmit={handleSearch}>
+    <form className="home-search find-card" onSubmit={handleSearch}>
+      <div className="find-card-head">
+        <span className="find-card-icon">
+          <Search size={16} aria-hidden="true" />
+        </span>
+        <strong>{t("widget.cardTitle")}</strong>
+      </div>
       <LocationPicker />
-      <div className="inline-form">
+      <span>
+        <label className="field-label" htmlFor={areaId}>
+          {t("widget.specialization")}
+        </label>
         <select
-          aria-label={t("widget.anySpecialization")}
           className="text-input"
+          id={areaId}
           onChange={(event) => dispatch({ type: "practiceArea", practiceArea: event.target.value })}
           value={context.practiceArea}
         >
@@ -42,10 +53,10 @@ export default function FindALawyerWidget() {
             </option>
           ))}
         </select>
-        <button className="new-button" type="submit">
-          <Search size={16} aria-hidden="true" /> {t("widget.submit")}
-        </button>
-      </div>
+      </span>
+      <button className="new-button find-card-submit" type="submit">
+        <Search size={16} aria-hidden="true" /> {t("widget.submit")}
+      </button>
     </form>
   );
 }

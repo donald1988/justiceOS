@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowRight, CalendarClock, Gavel, ShieldCheck, Sparkles, Users } from "lucide-react";
+import { ArrowRight, CalendarClock, CheckCircle2, Gavel, Search, ShieldCheck, Sparkles, Users } from "lucide-react";
 
 import FindALawyerWidget from "./find-a-lawyer-widget";
 import { PublicFooter, PublicHeader } from "@/components/public-chrome";
@@ -14,6 +14,8 @@ const FEATURES: { icon: typeof ShieldCheck; key: string }[] = [
   { icon: CalendarClock, key: "court" },
   { icon: Users, key: "portal" },
 ];
+
+const FIND_POINTS: MessageKey[] = ["home.findPointVerified", "home.findPointFree", "home.findPointBook"];
 
 export default function LandingPage() {
   const { t } = useI18n();
@@ -36,10 +38,21 @@ export default function LandingPage() {
         </div>
       </section>
 
-      <section className="landing-section">
-        <p className="eyebrow">{t("home.findEyebrow")}</p>
-        <h2>{t("home.findTitle")}</h2>
-        <p className="subtle">{t("home.findLead")}</p>
+      <section className="landing-section find-section">
+        <div className="find-copy">
+          <p className="eyebrow">
+            <Search size={14} aria-hidden="true" /> {t("home.findEyebrow")}
+          </p>
+          <h2>{t("home.findTitle")}</h2>
+          <p className="subtle">{t("home.findLead")}</p>
+          <ul className="find-points">
+            {FIND_POINTS.map((key) => (
+              <li key={key}>
+                <CheckCircle2 size={18} aria-hidden="true" /> {t(key)}
+              </li>
+            ))}
+          </ul>
+        </div>
         <FindALawyerWidget />
       </section>
 

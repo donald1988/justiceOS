@@ -443,6 +443,37 @@ select.text-input { appearance:auto; cursor:pointer; }
 .location-actions { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:6px 16px; }
 .location-actions .link-button { margin-top:6px; }
 .home-search { display:grid; gap:12px; }
+
+/* Home page: find a lawyer — copy on the left, search card on the right */
+.find-section { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,430px); gap:56px; align-items:center; }
+.find-copy .eyebrow { display:inline-flex; align-items:center; gap:6px; }
+.find-copy h2 { font-size:34px; line-height:1.15; }
+.find-copy > p.subtle { max-width:460px; font-size:15px; line-height:1.6; }
+.find-points { display:grid; gap:12px; margin:24px 0 0; padding:0; list-style:none; color:#33424c; font-size:14px; }
+.find-points li { display:flex; align-items:center; gap:10px; }
+.find-points svg { flex:none; color:var(--blue); }
+.find-card { position:relative; gap:14px; padding:26px 24px 24px; border:1px solid var(--line); border-radius:14px; background:#fff; box-shadow:0 1px 2px rgba(17,54,42,.05), 0 22px 44px -22px rgba(17,54,42,.32); }
+.find-card::before { content:""; position:absolute; top:0; right:0; left:0; height:4px; border-radius:14px 14px 0 0; background:linear-gradient(90deg,var(--blue),#3fae7c 60%,var(--gold)); }
+.find-card-head { display:flex; align-items:center; gap:10px; margin-bottom:2px; font-family:Georgia,"Times New Roman",serif; font-size:19px; font-weight:500; }
+.find-card-head strong { font-weight:500; }
+.find-card-icon { display:grid; place-items:center; width:32px; height:32px; border-radius:9px; background:var(--blue-pale); color:#176b47; }
+.find-card .location-picker { grid-template-columns:1fr 1fr; gap:12px; margin-top:0; }
+.find-card .location-picker > :first-child { grid-column:1 / -1; }
+.find-card .field-label { margin:0 0 5px; color:var(--muted); font-size:11px; font-weight:650; letter-spacing:.05em; text-transform:uppercase; }
+.find-card .text-input { height:36px; padding:0 10px; border-radius:8px; background:#fbfcfc; font-size:13px; }
+.find-card .text-input:hover { border-color:#c3cdcf; }
+.find-card .text-input.has-icon { padding-left:32px; }
+.find-card .input-icon { left:10px; }
+.find-card .find-card-submit { width:100%; min-height:42px; margin-top:4px; border-radius:8px; font-size:14px; }
+.find-card .find-card-submit svg { width:16px; height:16px; }
+@media (max-width:860px) {
+  .find-section { grid-template-columns:1fr; gap:28px; }
+  .find-copy h2 { font-size:28px; }
+}
+@media (max-width:420px) {
+  .find-card { padding:22px 16px 18px; }
+  .find-card .location-picker { grid-template-columns:1fr; }
+}
 .combobox { position:relative; }
 .combobox-field { position:relative; }
 .combobox-clear { position:absolute; top:50%; right:8px; display:grid; place-items:center; width:24px; height:24px; padding:0; border:0; border-radius:50%; background:transparent; color:var(--muted); cursor:pointer; transform:translateY(-50%); }
